@@ -327,7 +327,28 @@
     return resultado(e, { nombre, idUsuario });
   }
 
-  function validarTorneo(d = {}) {
+  /* ---------------- Torneos ---------------- */
+  const ESTADOS_TORNEO = ['Abierto', 'Finalizado', 'Cancelado'];
+  const MAX_EQUIPOS_TORNEO = 64;
+
+  /**
+   * Fase que se muestra de un torneo (el estado guardado + las fechas):
+   *  Cancelado · Finalizado · Próximo (aún no inicia) · En curso · Por cerrar (ya pasó su fin y sigue Abierto)
+   */
+  function faseTorneo(estado, inicio, fin, hoy) {
+    if (estado === 'Cancelado') return 'Cancelado';
+    if (estado === 'Finalizado') return 'Finalizado';
+    if (hoy < inicio) return 'Próximo';
+    if (hoy <= fin) return 'En curso';
+    return 'Por cerrar';
+  }
+
+  /**
+   * Torneo nuevo o editado.
+   *  - nuevo: el estado siempre es "Abierto".
+   *  - equipos: lista de idEquipo inscritos (puede ir vacía).
+   */
+  function validarTorneo(d = {}, { nuevo = true } = {}) {
     const e = {};
     const nombre = texto(d.nombre);
     if (!nombre) e.nombre = 'El nombre del torneo es obligatorio.';
@@ -337,15 +358,112 @@
     if (e.idTipo) e.idTipo = 'Elige la modalidad.';
     const fechaInicio = texto(d.fechaInicio), fechaFin = texto(d.fechaFin);
     if (!fechaReal(fechaInicio)) e.fechaInicio = 'Elige una fecha válida.';
+    else if (fechaInicio < '2000-01-01' || fechaInicio > '2099-12-31') e.fechaInicio = 'Elige una fecha entre 2000 y 2099.';
     if (!fechaReal(fechaFin)) e.fechaFin = 'Elige una fecha válida.';
+    else if (fechaFin > '2099-12-31') e.fechaFin = 'Elige una fecha antes de 2100.';
     else if (!e.fechaInicio && fechaFin < fechaInicio) e.fechaFin = 'Debe ser igual o posterior a la fecha de inicio.';
+    else if (!e.fechaInicio && diasEntre(fechaInicio, fechaFin) > 366) e.fechaFin = 'Un torneo puede durar como máximo un año.';
     const crudo = String(d.costo ?? '').replace(/[\s,$]/g, '');
-    let costo = 0;
-    if (crudo !== '') {
-      if (!MONTO.test(crudo)) e.costo = 'Monto no válido (máximo 2 decimales).';
-      else if ((costo = Number(crudo)) > 100000) e.costo = 'El costo no puede ser mayor a $100,000.';
+    let costo = null;
+    if (crudo === '') e.costo = 'Escribe el costo de inscripción (0 si es gratis).';
+    else if (!MONTO.test(crudo)) e.costo = 'Monto no válido (máximo 2 decimales).';
+    else if ((costo = Number(crudo)) > 100000) e.costo = 'El costo no puede ser mayor a $100,000.';
+    let estado = 'Abierto';
+    if (!nuevo) {
+      if (ESTADOS_TORNEO.includes(d.estado)) estado = d.estado;
+      else e.estado = 'Elige el estado del torneo.';
     }
-    return resultado(e, { nombre, idTipo, fechaInicio, fechaFin, costo });
+    let equipos = [];
+    if (d.equipos !== undefined && !Array.isArray(d.equipos)) e.equipos = 'Lista de equipos no válida.';
+    else if (Array.isArray(d.equipos)) {
+      const ids = d.equipos.map(Number);
+      if (ids.some((n) => !Number.isInteger(n) || n < 1 || n > 4294967295)) e.equipos = 'Lista de equipos no válida.';
+      else if (ids.length > MAX_EQUIPOS_TORNEO) e.equipos = `Máximo ${MAX_EQUIPOS_TORNEO} equipos por torneo.`;
+      else equipos = [...new Set(ids)];
+    }
+    return resultado(e, { nombre, idTipo, fechaInicio, fechaFin, costo, estado, equipos });
+  }
+
+  /**
+   * Fechas que ya pasaron: un torneo nuevo empieza y termina hoy o después.
+   * Al editar solo se revisa la fecha que se cambió (un torneo en curso conserva su inicio).
+   * antes = { inicio, fin } del torneo guardado (o null si es nuevo).
+   */
+  function fechasPasadas(d = {}, { hoy, antes = null } = {}) {
+    const e = {};
+    if (!hoy) return e;
+    const pasa = (campo, previo) => {
+      const v = texto(d[campo]);
+      if (fechaReal(v) && v < hoy && (!antes || v !== previo)) e[campo] = 'Esa fecha ya pasó. Elige hoy o un día después.';
+    };
+    pasa('fechaInicio', antes && antes.inicio);
+    pasa('fechaFin', antes && antes.fin);
+    return e;
+  }
+
+  /** Días entre dos fechas YYYY-MM-DD contando ambas (del 1 al 1 = 1 día). */
+  function diasEntre(desde, hasta) {
+    const [a1, m1, d1] = desde.split('-').map(Number);
+    const [a2, m2, d2] = hasta.split('-').map(Number);
+    return Math.round((Date.UTC(a2, m2 - 1, d2) - Date.UTC(a1, m1 - 1, d1)) / 86400000) + 1;
+  }
+
+  /**
+   * Resultado de un partido: goles 0–99. Si un equipo no se presentó ("local" o "visitante"),
+   * gana el otro por default 3–0 (se ignoran los goles escritos).
+   */
+  function validarResultado(d = {}, { penales = false } = {}) {
+    const e = {};
+    const noSePresento = d.noSePresento === 'local' || d.noSePresento === 'visitante' ? d.noSePresento : '';
+    if (d.noSePresento !== undefined && d.noSePresento !== '' && d.noSePresento !== null && !noSePresento) {
+      e.noSePresento = 'Elige qué equipo no se presentó.';
+    }
+    const gol = (v, campo) => {
+      const t = String(v ?? '').trim();
+      if (!/^\d{1,2}$/.test(t)) { e[campo] = 'Escribe un número de 0 a 99.'; return null; }
+      return Number(t);
+    };
+    let golesLocal, golesVisitante;
+    if (noSePresento) {
+      golesLocal = noSePresento === 'local' ? 0 : 3;
+      golesVisitante = noSePresento === 'visitante' ? 0 : 3;
+    } else {
+      golesLocal = gol(d.golesLocal, 'golesLocal');
+      golesVisitante = gol(d.golesVisitante, 'golesVisitante');
+    }
+    // Eliminatoria que se define en penales: si quedan empatados, la tanda es obligatoria
+    let penalesLocal = null, penalesVisitante = null;
+    if (penales && !noSePresento && golesLocal !== null && golesVisitante !== null && golesLocal === golesVisitante) {
+      const pen = (v, campo) => {
+        const t = String(v ?? '').trim();
+        if (!/^\d{1,2}$/.test(t) || Number(t) > 30) { e[campo] = 'Escribe los penales (0 a 30).'; return null; }
+        return Number(t);
+      };
+      penalesLocal = pen(d.penalesLocal, 'penalesLocal');
+      penalesVisitante = pen(d.penalesVisitante, 'penalesVisitante');
+      if (penalesLocal !== null && penalesVisitante !== null && penalesLocal === penalesVisitante) {
+        e.penalesVisitante = 'En penales siempre hay un ganador: no pueden quedar iguales.';
+      }
+    }
+    return resultado(e, { golesLocal, golesVisitante, noSePresento, penalesLocal, penalesVisitante });
+  }
+
+  /** "Jornada 3" o el nombre de la ronda de eliminación ("Cuartos de final"). */
+  const etiquetaJornada = (jornada, fase) => (fase && fase !== 'Regular' ? fase : `Jornada ${jornada}`);
+
+  /** Pago de la inscripción de un equipo a un torneo. */
+  function validarPagoInscripcion(d = {}) {
+    const e = {};
+    const idTorneo = entero(d.idTorneo, 'idTorneo', e, 4294967295);
+    if (e.idTorneo) e.idTorneo = 'Selecciona un torneo.';
+    const idEquipo = entero(d.idEquipo, 'idEquipo', e, 4294967295);
+    if (e.idEquipo) e.idEquipo = e.idTorneo ? 'Primero selecciona un torneo.' : 'Selecciona el equipo.';
+    const pago = datosPago(d, e, true) || {};
+    const referencia = texto(d.referencia) || null;
+    if (referencia && (referencia.length > 60 || !REFERENCIA.test(referencia))) {
+      e.referencia = 'Solo letras, números y los signos - / # . (máximo 60).';
+    }
+    return resultado(e, { idTorneo, idEquipo, monto: pago.monto, idMetodoPago: pago.idMetodoPago, referencia });
   }
 
   /**
@@ -493,6 +611,48 @@
     return resultado(e, { estado, nota });
   }
 
+  /* ------------------------------------------------------------------ */
+  /*  Color de una cancha según su nombre ("Cancha Lila" → lila)          */
+  /*  Si el nombre no dice un color, el ícono va en blanco con sus líneas. */
+  /* ------------------------------------------------------------------ */
+  const sinAcentos = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const COLORES_CANCHA = [
+    ['azul', 'Azul', /\bazul(es)?\b|\bmarino\b/],
+    ['celeste', 'Celeste', /\bceleste(s)?\b|\bcielo\b/],
+    ['turquesa', 'Turquesa', /\bturquesa(s)?\b|\baqua\b|\baguamarina\b|\bmenta\b/],
+    ['verde', 'Verde', /\bverde(s)?\b|\besmeralda\b/],
+    ['lima', 'Verde lima', /\blima\b|\bpistache\b|\bolivo\b/],
+    ['amarillo', 'Amarillo', /\bamarill[oa]s?\b/],
+    ['dorado', 'Dorado', /\bdorad[oa]s?\b|\boro\b/],
+    ['naranja', 'Naranja', /\bnaranja(s)?\b|\banaranjad[oa]s?\b/],
+    ['rojo', 'Rojo', /\broj[oa]s?\b|\bcolorad[oa]s?\b|\bescarlata\b/],
+    ['vino', 'Vino', /\bvino\b|\bguinda\b|\bborgona\b/],
+    ['rosa', 'Rosa', /\brosa(s)?\b|\brosad[oa]s?\b/],
+    ['fucsia', 'Fucsia', /\bfucsia\b|\bmagenta\b/],
+    ['lila', 'Lila', /\blila(s)?\b|\blavanda\b/],
+    ['morado', 'Morado', /\bmorad[oa]s?\b|\bpurpura\b|\bvioleta(s)?\b/],
+    ['cafe', 'Café', /\bcafe(s)?\b|\bmarron(es)?\b|\bchocolate\b/],
+    ['gris', 'Gris', /\bgris(es)?\b|\bplata\b|\bplatead[oa]s?\b/],
+    ['negro', 'Negro', /\bnegr[oa]s?\b/],
+    ['blanco', 'Blanco', /\bblanc[oa]s?\b/]
+  ];
+  /** { clave: 'lila', nombre: 'Lila' } o null si el nombre no menciona un color. */
+  function colorDeCancha(nombre) {
+    const n = sinAcentos(nombre);
+    let mejor = null;
+    for (const [clave, etiqueta, re] of COLORES_CANCHA) {
+      const m = re.exec(n);
+      if (m && (!mejor || m.index < mejor.pos)) mejor = { clave, nombre: etiqueta, pos: m.index };
+    }
+    return mejor ? { clave: mejor.clave, nombre: mejor.nombre } : null;
+  }
+  /** Clase CSS del color de la cancha (cc-ninguno = ícono en blanco). */
+  const claseColorCancha = (nombre) => {
+    const c = colorDeCancha(nombre);
+    return `cc cc-${c ? c.clave : 'ninguno'}`;
+  };
+  const NOMBRES_COLORES = COLORES_CANCHA.map((c) => c[1].toLowerCase());
+
   return {
     NIVELES, ESTADOS,
     validarLogin, validarCodigo, validarPerfil, validarUsuarioAdmin,
@@ -501,7 +661,9 @@
     validarCancha, validarReserva, validarPago, validarEnlace,
     PUESTOS, NOMBRES_PUESTO, DURACIONES, ESTADOS_PAGO, TIPOS_TAREA, ESTADOS_TAREA, URGENCIAS, ESTADOS_REPORTE,
     esFutbol11, puestosDe, aMinutos, fechaReal,
-    validarEquipo, validarTorneo, validarPartido, validarArbitros, validarRechazo,
-    validarPagoJuego, validarNotaRevision, validarTarea, validarReporteCondicion, validarAtencionReporte
+    validarEquipo, validarTorneo, fechasPasadas, validarPartido, validarArbitros, validarRechazo,
+    ESTADOS_TORNEO, faseTorneo, diasEntre, validarResultado, etiquetaJornada, validarPagoInscripcion,
+    validarPagoJuego, validarNotaRevision, validarTarea, validarReporteCondicion, validarAtencionReporte,
+    colorDeCancha, claseColorCancha, NOMBRES_COLORES, sinAcentos
   };
 });

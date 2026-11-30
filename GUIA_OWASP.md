@@ -461,12 +461,36 @@ administrador pega el enlace del comprobante y el servidor lo descarga. Es la ú
 | **A08** | Los comprobantes se revisan por su contenido (PNG, JPG o PDF reales) y se guarda su huella SHA-256. |
 | **A09** | Programar, editar, eliminar, asignar, confirmar, rechazar, reasignar, pagar, validar, marcar discrepancia, tareas, reportes y exportaciones quedan en la bitácora firmada. Reportes → *Bitácora de auditoría* lo muestra. |
 
-### Corrección: "Ocurrió un error inesperado" en Seguridad OWASP
+## Torneos, usuarios y roles (v7): cómo se protegen
 
-La conexión de la app usaba la intercalación `utf8mb4_general_ci` y las tablas `utf8mb4_0900_ai_ci`.
-Al comparar las alertas atendidas MySQL respondía *Illegal mix of collations* y la sección no cargaba.
-Ahora `config/db.js` usa la misma intercalación que las tablas, la comparación se hace sin mezclar
-intercalaciones y cada revisión del panel está aislada: si una falla, las demás tarjetas se muestran igual.
+| Riesgo | Torneos · Resultados · Inscripciones · Eliminar usuarios y roles |
+|---|---|
+| **A01** | `/api/admin/torneos` exige sesión de **Administrador** y lista blanca de campos (si alguien agrega un campo de más, se rechaza y queda la alerta). Nadie puede eliminarse a sí mismo ni dejar el sistema sin administradores; los roles principales no se pueden borrar ni desde la API. |
+| **A03** | Consultas con parámetros; nombres de torneos y equipos se muestran con `textContent`. |
+| **A04** | Reglas en el servidor (las mismas que valida la página con `validacion.js`): solo equipos inscritos juegan, no se captura resultado de un partido que no ha empezado, cancelado o de un torneo cerrado, goles de 0 a 99, no se finaliza un torneo con partidos pendientes, no se cambia la modalidad si ya hay partidos ni el costo si ya hay pagos, no se quita a un equipo con pago o partidos, no se borra un torneo con historial. |
+| **A07** | Un usuario dado de baja pierde su contraseña (se cambia por una aleatoria), su MFA y sus sesiones (`Token_Version + 1`); su correo queda libre. |
+| **A09** | Crear/editar/eliminar torneos, registrar/corregir/quitar resultados, pagos de inscripción, dar de baja usuarios y eliminar roles quedan en la bitácora firmada. Como la bitácora es inmutable, un usuario con movimientos no se borra: se da de baja para conservar quién hizo qué. Los triggers de `Juego` y `Rol` registran también los cambios hechos directo en SQL Server (SSMS). |
+
+## Formato al crear el torneo, sorteo de un clic y horario (v9): cómo se protegen
+
+| Riesgo | Nombre repetido · Fechas · Formato y calendario · Sortear · Horario |
+|---|---|
+| **A01** | `GET /api/admin/torneos/nombre-disponible` y `POST /:id/horario` exigen sesión de **Administrador**. El alta y la edición del torneo aceptan solo su **lista blanca** de campos (los del formato incluidos) y `POST /:id/calendario` ya **no acepta ningún campo** (`soloCampos([])`): el sorteo usa lo que el servidor guardó, nunca lo que mande el navegador en ese momento. |
+| **A03** | El nombre se busca con consulta parametrizada; el formato se guarda como JSON que arma el servidor con los datos ya validados (`Torneo.Plan_Calendario`, con `CHECK (ISJSON(...) = 1)` en SQL Server). |
+| **A04** | Las reglas del formato (`validarPlan` en `public/js/calendario.js`) y de las fechas (`fechasPasadas` en `public/js/validacion.js`) son las mismas en la página y en el servidor; si alguien se salta la página, el servidor responde **400** y registra **VALIDACION_EVADIDA**. El botón apagado por nombre repetido es solo comodidad: el servidor vuelve a revisar el nombre (y el índice único `uq_torneo_nombre` lo impide en la base de datos). Antes de sortear se revisa todo otra vez (equipos inscritos, canchas activas, fechas) dentro de una transacción. |
+| **A09** | `TORNEO_CREADO` y `TORNEO_EDITADO` guardan el formato elegido (antes y después); `CALENDARIO_GENERADO` el sorteo, y **HORARIO_EXPORTADO** cada vez que se descarga el horario (formato y número de hojas). Los triggers de `Torneo` (recreados por `08_plan_del_calendario.sql`) incluyen la columna nueva para los cambios hechos directo en SQL Server (SSMS). |
+| **Privacidad** | El horario (PDF/JPG) se dibuja en el navegador con los datos que el administrador ya ve; no se sube a ningún servicio externo. |
+
+## Sorteo de calendario, liguilla y eliminación directa (v8): cómo se protegen
+
+| Riesgo | Sortear calendario · Programar ronda · Deshacer · Penales |
+|---|---|
+| **A01** | Las rutas nuevas (`GET /api/admin/torneos/:id/calendario/previa`, `POST /:id/calendario`, `POST /:id/calendario/siguiente` y `DELETE /:id/calendario/ultima`) exigen sesión de **Administrador**. Las que cambian datos piden además el encabezado anti-CSRF y **lista blanca de campos** (`soloCampos`): un campo de más se rechaza y queda la alerta. |
+| **A02** | El sorteo usa `crypto.randomInt` (generador criptográfico) en el servidor: nadie puede predecir ni "arreglar" el orden de los equipos desde el navegador. |
+| **A03** | Todo con consultas parametrizadas; los días, canchas y horarios se validan contra listas cerradas antes de tocar la base de datos. La configuración del calendario se guarda como JSON generado por el servidor, nunca el texto que manda el navegador. |
+| **A04** | Las reglas viven en `public/js/calendario.js` y las usan **navegador y servidor**. Si alguien se salta la página (por ejemplo, manda un formato que no existe, una cancha de otra modalidad, 0 días o penales iguales), el servidor lo rechaza y registra **VALIDACION_EVADIDA**. Además: no se sortea un torneo que ya tiene partidos, ni con menos de 2 equipos, ni cerrado; no se cruzan partidos en la misma cancha y hora, un equipo no tiene dos partidos a la misma hora (ni dos en la misma jornada); un resultado no puede cambiar quién juega una ronda ya programada; solo se deshace la última fase si no tiene resultados ni pagos. Todo el sorteo se hace en **una sola transacción**: o se crean todos los partidos con sus reservas o ninguno. |
+| **A04 (vista previa)** | La vista previa es un `GET` que no cambia nada: el administrador puede revisar fechas y canchas cuantas veces quiera sin crear registros. |
+| **A09** | `CALENDARIO_GENERADO`, `RONDA_PROGRAMADA`, `CALENDARIO_DESHECHO` y cada resultado (con penales y por default) quedan en la bitácora firmada; los triggers de `Juego` y `Torneo` registran también los cambios hechos directo en SQL Server (incluyen fase, llave y penales). |
 
 ---
 
@@ -478,4 +502,4 @@ intercalaciones y cada revisión del panel está aislada: si una falla, las dem�
 - **`npm run prueba-owasp`:** alrededor de 75 pruebas de ataque contra tu servidor.
 - **`npm run verificar-bitacora`:** revisa la cadena de firmas de la bitácora.
 - **`npm run firmar-codigo`:** vuelve a firmar el código después de un cambio hecho a propósito.
-- **`npm test`:** 58 pruebas automáticas del código.
+- **`npm test`:** 87 pruebas automáticas del código.

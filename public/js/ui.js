@@ -147,16 +147,9 @@
   const TONOS = ['tono-1', 'tono-2', 'tono-3', 'tono-4', 'tono-5', 'tono-6'];
   const hash = (t) => [...String(t || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   const tonoDe = (texto) => TONOS[hash(texto) % TONOS.length];
-  /** Color de una cancha: por su nombre (Azul, Roja, Verde…) o uno fijo según el nombre. */
-  function colorCancha(nombre) {
-    const n = String(nombre || '').toLowerCase();
-    if (/azul/.test(n)) return 'color-azul';
-    if (/roj/.test(n)) return 'color-rojo';
-    if (/verde/.test(n)) return 'color-verde';
-    if (/amarill|naranj/.test(n)) return 'color-ambar';
-    if (/morad/.test(n)) return 'color-morado';
-    return ['color-azul', 'color-rojo', 'color-verde', 'color-ambar', 'color-morado'][hash(n) % 5];
-  }
+  /** Color de una cancha según su nombre ("Cancha Lila" → lila). Sin color en el nombre → blanco.
+   *  Es la misma regla que usa el ícono de Canchas (Validacion.claseColorCancha). */
+  const colorCancha = (nombre) => window.Validacion.claseColorCancha(nombre);
 
   /** Llena un <select> con opciones { valor, texto, deshabilitada }. */
   function opciones(select, lista, { vacio, valor } = {}) {

@@ -2,6 +2,7 @@
 //  API del administrador: dashboard, usuarios, roles y bitácora
 //  Todas las rutas exigen sesión (JWT) y rol con nivel "Administrador".
 // =====================================================================
+const crypto = require('crypto');
 const express = require('express');
 
 const { consulta, transaccion } = require('../../config/db');
@@ -12,7 +13,7 @@ const usuarios = require('../usuarios');
 const bitacora = require('../bitacora');
 const { contexto } = require('../autenticacion');
 const { soloCampos } = require('../seguridad/campos');
-const { esRolDelSistema, sinAcentos } = require('../funciones');
+const { esRolDelSistema, sinAcentos, SQL_ROL } = require('../funciones');
 const P = require('../servicios/pagos');
 const { ErrorApp, errorValidacion, validacionEvadida, asincrono } = require('../errores');
 
@@ -52,6 +53,13 @@ async function validarCatalogos(idRol, idGenero) {
   if (Object.keys(errores).length) throw errorValidacion(errores);
 }
 
+/** Usuario que todavía existe para el sistema (los dados de baja ya no se pueden editar). */
+async function usuarioVigente(id, cx) {
+  const u = await usuarios.porId(id, cx);
+  if (!u || u.Estado === 'Eliminado') throw new ErrorApp(404, 'El usuario no existe o ya fue eliminado.');
+  return u;
+}
+
 /** Convierte a número los campos que la base devuelve como texto (SUM de DECIMAL). */
 const numeros = (fila) => Object.fromEntries(Object.entries(fila).map(([k, v]) => [k, v === null ? 0 : Number(v)]));
 
@@ -61,11 +69,11 @@ const numeros = (fila) => Object.fromEntries(Object.entries(fila).map(([k, v]) =
 router.get('/dashboard', asincrono(async (req, res) => {
   const [indicadores, porRol, actividad, proximasReservas] = await consulta(`
     SELECT
-      (SELECT COUNT(*) FROM Usuario)                                         AS usuariosTotal,
+      (SELECT COUNT(*) FROM Usuario WHERE Estado <> 'Eliminado')             AS usuariosTotal,
       (SELECT COUNT(*) FROM Usuario WHERE Estado = 'Activo')                 AS usuariosActivos,
-      (SELECT COUNT(*) FROM Usuario WHERE Estado <> 'Activo')                AS usuariosInactivos,
-      (SELECT COUNT(*) FROM Usuario WHERE MFA_Activo = 1)                    AS usuariosMfa,
-      (SELECT COUNT(*) FROM Usuario WHERE Bloqueado_Hasta > GETDATE())           AS usuariosBloqueados,
+      (SELECT COUNT(*) FROM Usuario WHERE Estado NOT IN ('Activo', 'Eliminado')) AS usuariosInactivos,
+      (SELECT COUNT(*) FROM Usuario WHERE MFA_Activo = 1 AND Estado <> 'Eliminado') AS usuariosMfa,
+      (SELECT COUNT(*) FROM Usuario WHERE Bloqueado_Hasta > GETDATE() AND Estado <> 'Eliminado') AS usuariosBloqueados,
       (SELECT COUNT(*) FROM Reserva)                                         AS reservasTotal,
       (SELECT COUNT(*) FROM Reserva r JOIN Estado_Reserva e ON e.idEstado_Reserva = r.idEstado_Reserva
         WHERE e.Estado_Reserva = 'Pendiente')                                AS reservasPendientes,
@@ -76,7 +84,8 @@ router.get('/dashboard', asincrono(async (req, res) => {
       (SELECT ISNULL(SUM(p.Monto), 0) FROM Pago p
          LEFT JOIN Reserva r ON r.idPago = p.idPago LEFT JOIN Estado_Reserva e ON e.idEstado_Reserva = r.idEstado_Reserva
         WHERE ${P.SQL_INGRESO})                                              AS ingresosTotal,
-      (SELECT COUNT(*) FROM Torneo WHERE Estado_Torneo = 'Abierto')          AS torneosAbiertos,
+      (SELECT COUNT(*) FROM Torneo WHERE Estado_Torneo = 'Abierto' AND Fecha_Inicio <= CAST(GETDATE() AS DATE)) AS torneosEnCurso,
+      (SELECT COUNT(*) FROM Torneo WHERE Estado_Torneo = 'Abierto' AND Fecha_Inicio > CAST(GETDATE() AS DATE))  AS torneosProximos,
       (SELECT COUNT(*) FROM Cancha WHERE Estado_Cancha IN ('Activa', 'Disponible')) AS canchasDisponibles,
       (SELECT COUNT(*) FROM Cancha)                                          AS canchasTotal,
       (SELECT COUNT(*) FROM Equipo)                                          AS equipos,
@@ -89,7 +98,7 @@ router.get('/dashboard', asincrono(async (req, res) => {
     SELECT r.idRol, r.Rol, r.Nivel_Acceso,
            COUNT(u.idUsuario) AS total,
            SUM(CASE WHEN u.Estado = 'Activo' THEN 1 ELSE 0 END) AS activos
-      FROM Rol r LEFT JOIN Usuario u ON u.idRol = r.idRol
+      FROM Rol r LEFT JOIN Usuario u ON u.idRol = r.idRol AND u.Estado <> 'Eliminado'
      GROUP BY r.idRol, r.Rol, r.Nivel_Acceso
      ORDER BY total DESC, r.Rol;
 
@@ -140,7 +149,8 @@ router.get('/usuarios', asincrono(async (req, res) => {
       FROM Usuario u
       JOIN Rol r ON r.idRol = u.idRol
       JOIN Genero g ON g.idGenero = u.idGenero
-     WHERE (@buscar IS NULL OR u.Nombre LIKE @buscar OR u.Apellido_Paterno LIKE @buscar
+     WHERE u.Estado <> 'Eliminado'
+       AND (@buscar IS NULL OR u.Nombre LIKE @buscar OR u.Apellido_Paterno LIKE @buscar
             OR u.Apellido_Materno LIKE @buscar OR u.Correo LIKE @buscar)
        AND (@idRol IS NULL OR u.idRol = @idRol)
        AND (@estado IS NULL OR u.Estado = @estado)
@@ -153,8 +163,7 @@ router.get('/usuarios', asincrono(async (req, res) => {
 }));
 
 router.get('/usuarios/:id', asincrono(async (req, res) => {
-  const u = await usuarios.porId(idValido(req.params.id));
-  if (!u) throw new ErrorApp(404, 'El usuario no existe.');
+  const u = await usuarioVigente(idValido(req.params.id));
   res.json({ usuario: usuarios.vista(u) });
 }));
 
@@ -193,8 +202,7 @@ router.put('/usuarios/:id', contexto('USUARIO_EDITADO', 'Usuarios', 'Usuario'),
   const d = v.datos;
   await validarCatalogos(d.idRol, d.idGenero);
 
-  const antes = await usuarios.porId(id);
-  if (!antes) throw new ErrorApp(404, 'El usuario no existe.');
+  const antes = await usuarioVigente(id);
 
   if (id === req.usuario.id) {
     const [rolNuevo] = await consulta('SELECT Nivel_Acceso FROM Rol WHERE idRol = @idRol', { idRol: d.idRol });
@@ -232,8 +240,7 @@ router.post('/usuarios/:id/contrasena', contexto('CONTRASENA_RESTABLECIDA', 'Usu
     const id = idValido(req.params.id);
     const v = V.validarNuevaContrasena(req.body);
     if (!v.ok) throw validacionEvadida(v.errores);
-    const u = await usuarios.porId(id);
-    if (!u) throw new ErrorApp(404, 'El usuario no existe.');
+    const u = await usuarioVigente(id);
 
     await consulta(`
       UPDATE Usuario
@@ -255,8 +262,7 @@ router.post('/usuarios/:id/mfa-reset', contexto('MFA_RESTABLECIDO', 'Usuarios', 
   asincrono(async (req, res) => {
     const id = idValido(req.params.id);
     if (id === req.usuario.id) throw new ErrorApp(400, 'Para restablecer tu propio MFA pídeselo a otro administrador.');
-    const u = await usuarios.porId(id);
-    if (!u) throw new ErrorApp(404, 'El usuario no existe.');
+    const u = await usuarioVigente(id);
 
     await consulta(`
       UPDATE Usuario
@@ -274,8 +280,7 @@ router.post('/usuarios/:id/mfa-reset', contexto('MFA_RESTABLECIDO', 'Usuarios', 
 router.post('/usuarios/:id/desbloquear', contexto('CUENTA_DESBLOQUEADA', 'Usuarios', 'Usuario'), soloCampos([]),
   asincrono(async (req, res) => {
     const id = idValido(req.params.id);
-    const u = await usuarios.porId(id);
-    if (!u) throw new ErrorApp(404, 'El usuario no existe.');
+    const u = await usuarioVigente(id);
     await consulta('UPDATE Usuario SET Intentos_Fallidos = 0, Bloqueado_Hasta = NULL WHERE idUsuario = @id', { id });
     await bitacora.registrar(req, {
       accion: 'CUENTA_DESBLOQUEADA', modulo: 'Usuarios', tabla: 'Usuario', idRegistro: id,
@@ -284,24 +289,132 @@ router.post('/usuarios/:id/desbloquear', contexto('CUENTA_DESBLOQUEADA', 'Usuari
     res.json({ mensaje: 'Cuenta desbloqueada.' });
   }));
 
+/* ----- Eliminar usuario ----------------------------------------- */
+/**
+ * Revisa qué impide eliminar al usuario y qué historial tiene.
+ *  - bloqueos: cosas pendientes que primero hay que resolver (equipos, reservas próximas…)
+ *  - historial: registros pasados que lo mencionan. Si tiene historial no se puede borrar la fila
+ *    (la Bitácora es inmutable y las reservas/partidos pasados deben conservar a quién pertenecían),
+ *    así que se da de BAJA: no puede entrar, desaparece de las listas y su correo queda libre.
+ */
+async function revisarEliminacion(u, req, cx) {
+  const id = u.idUsuario;
+  const [conteos, equipos] = await consulta(`
+    SELECT
+      (SELECT COUNT(*) FROM Reserva r JOIN Estado_Reserva e ON e.idEstado_Reserva = r.idEstado_Reserva
+        WHERE r.idUsuario = @id AND e.Estado_Reserva IN ('Pendiente', 'Confirmada')
+          AND r.Fecha_Reserva >= CAST(GETDATE() AS DATE))                                       AS reservasProximas,
+      (SELECT COUNT(*) FROM Asignacion_Arbitro a JOIN Juego j ON j.idJuego = a.idJuego
+        WHERE a.idUsuario = @id AND a.Estado_Asignacion IN ('Pendiente', 'Confirmado')
+          AND j.Estado_Juego = 'Programado' AND j.Fecha_Juego >= GETDATE())            AS partidosProximos,
+      (SELECT COUNT(*) FROM Tarea_Limpieza
+        WHERE idUsuario_Asignado = @id AND Estado_Tarea <> 'Completada')           AS tareasPendientes,
+      (SELECT COUNT(*) FROM Reserva WHERE idUsuario = @id)                         AS reservas,
+      (SELECT COUNT(*) FROM Asignacion_Arbitro WHERE idUsuario = @id)              AS asignaciones,
+      (SELECT COUNT(*) FROM Tarea_Limpieza
+        WHERE idUsuario_Asignado = @id OR idUsuario_Registro = @id)                AS tareas,
+      (SELECT COUNT(*) FROM Reporte_Condicion
+        WHERE idUsuario_Reporta = @id OR idUsuario_Atiende = @id)                  AS reportes,
+      (SELECT COUNT(*) FROM Bitacora WHERE idUsuario = @id)                        AS movimientos;
+    SELECT Equipo AS nombre FROM Equipo WHERE idUsuario = @id ORDER BY Equipo;`, { id }, cx);
+  const c = numeros(conteos[0]);
+
+  const bloqueos = [];
+  if (id === req.usuario.id) bloqueos.push('No puedes eliminar tu propia cuenta. Pídeselo a otro administrador.');
+  if (u.Nivel_Acceso === 'Administrador' && u.Estado === 'Activo' && (await usuarios.contarAdminsActivos(cx)) <= 1) {
+    bloqueos.push('Es el único administrador activo; debe quedar al menos uno.');
+  }
+  if (equipos.length) {
+    const lista = equipos.slice(0, 3).map((e) => e.nombre).join(', ') + (equipos.length > 3 ? ` y ${equipos.length - 3} más` : '');
+    bloqueos.push(`Es responsable de ${equipos.length === 1 ? 'un equipo' : `${equipos.length} equipos`} (${lista}). Asígnale otro responsable en Equipos.`);
+  }
+  if (c.reservasProximas) bloqueos.push(`Tiene ${c.reservasProximas} reserva(s) próxima(s). Cancélalas en Reservas.`);
+  if (c.partidosProximos) bloqueos.push(`Tiene ${c.partidosProximos} partido(s) próximo(s) como árbitro. Reasígnalos en Árbitros.`);
+  if (c.tareasPendientes) bloqueos.push(`Tiene ${c.tareasPendientes} tarea(s) de limpieza sin terminar. Reasígnalas en Limpieza.`);
+
+  const partes = [];
+  if (c.reservas) partes.push(`${c.reservas} reserva(s)`);
+  if (c.asignaciones) partes.push(`${c.asignaciones} partido(s) como árbitro`);
+  if (c.tareas) partes.push(`${c.tareas} tarea(s) de limpieza`);
+  if (c.reportes) partes.push(`${c.reportes} reporte(s) de canchas`);
+  if (c.movimientos) partes.push(`${c.movimientos} movimiento(s) en la bitácora`);
+  return { bloqueos, historial: partes, definitiva: partes.length === 0 };
+}
+
+/** Vista previa: qué pasará si se elimina (para el mensaje de confirmación). */
+router.get('/usuarios/:id/eliminacion', asincrono(async (req, res) => {
+  const u = await usuarioVigente(idValido(req.params.id));
+  const r = await revisarEliminacion(u, req);
+  res.json({ puede: r.bloqueos.length === 0, bloqueos: r.bloqueos, historial: r.historial, definitiva: r.definitiva });
+}));
+
+router.delete('/usuarios/:id', contexto('USUARIO_ELIMINADO', 'Usuarios', 'Usuario'), asincrono(async (req, res) => {
+  const id = idValido(req.params.id);
+  if (id === req.usuario.id) throw new ErrorApp(400, 'No puedes eliminar tu propia cuenta. Pídeselo a otro administrador.');
+  // Contraseña imposible de adivinar para la cuenta dada de baja (nadie la conoce)
+  const hashBaja = await contrasenas.hashear(crypto.randomBytes(32).toString('hex'));
+
+  const { antes, definitiva, historial } = await transaccion(async (cx) => {
+    await consulta('SELECT idUsuario FROM Usuario WITH (UPDLOCK, ROWLOCK) WHERE idUsuario = @id', { id }, cx);
+    const u = await usuarioVigente(id, cx);
+    const r = await revisarEliminacion(u, req, cx);
+    if (r.bloqueos.length) throw new ErrorApp(409, `No se puede eliminar a ${u.Nombre} ${u.Apellido_Paterno}: ${r.bloqueos.join(' ')}`);
+
+    if (r.definitiva) {
+      await consulta('DELETE FROM Usuario WHERE idUsuario = @id', { id }, cx);
+    } else {
+      await consulta(`
+        UPDATE Usuario
+           SET Estado = 'Eliminado', Correo = @correo, Telefono = NULL, Contrasena = @hash,
+               MFA_Activo = 0, MFA_Secreto = NULL, MFA_Ultimo_Paso = NULL,
+               Intentos_Fallidos = 0, Bloqueado_Hasta = NULL, Token_Version = Token_Version + 1
+         WHERE idUsuario = @id`, { id, correo: `baja-${id}@usuario-eliminado.invalid`, hash: hashBaja }, cx);
+    }
+    await exigirAlMenosUnAdmin(cx);
+    return { antes: u, definitiva: r.definitiva, historial: r.historial };
+  });
+
+  const nombre = `${antes.Nombre} ${antes.Apellido_Paterno}`;
+  await bitacora.registrar(req, {
+    accion: 'USUARIO_ELIMINADO', modulo: 'Usuarios', tabla: 'Usuario', idRegistro: id,
+    descripcion: (definitiva
+      ? `Eliminó al usuario ${antes.Correo} (${nombre}, rol "${antes.Rol}"). No tenía historial, se borró por completo.`
+      : `Dio de baja al usuario ${antes.Correo} (${nombre}, rol "${antes.Rol}"). Se conserva su historial: ${historial.join(', ')}.`).slice(0, 500),
+    antes: usuarios.paraBitacora(antes),
+    despues: definitiva ? null : { estado: 'Eliminado', correo: 'liberado', telefono: null }
+  });
+  res.json({
+    mensaje: definitiva
+      ? `${nombre} se eliminó por completo.`
+      : `Se dio de baja a ${nombre}. Ya no puede iniciar sesión y su correo quedó libre; su historial se conserva.`,
+    definitiva
+  });
+}));
+
 /* =================================================================== */
 /*  ROLES                                                               */
 /* =================================================================== */
 router.get('/roles', asincrono(async (req, res) => {
   const filas = await consulta(`
-    SELECT r.idRol, r.Rol, r.Nivel_Acceso,
-           COUNT(u.idUsuario) AS usuarios,
-           SUM(CASE WHEN u.Estado = 'Activo' THEN 1 ELSE 0 END) AS activos
+    SELECT r.idRol, r.Rol, r.Nivel_Acceso, r.Rol_Base,
+           SUM(CASE WHEN u.Estado IN ('Activo', 'Inactivo') THEN 1 ELSE 0 END) AS usuarios,
+           SUM(CASE WHEN u.Estado = 'Activo' THEN 1 ELSE 0 END) AS activos,
+           SUM(CASE WHEN u.Estado = 'Eliminado' THEN 1 ELSE 0 END) AS bajas
       FROM Rol r LEFT JOIN Usuario u ON u.idRol = r.idRol
-     GROUP BY r.idRol, r.Rol, r.Nivel_Acceso
-     ORDER BY r.Rol`);
-  res.json({ roles: filas.map((x) => ({ ...x, usuarios: Number(x.usuarios), activos: Number(x.activos || 0) })) });
+     GROUP BY r.idRol, r.Rol, r.Nivel_Acceso, r.Rol_Base
+     ORDER BY r.Rol_Base DESC, r.Rol`);
+  res.json({
+    roles: filas.map((x) => ({
+      idRol: x.idRol, Rol: x.Rol, Nivel_Acceso: x.Nivel_Acceso, principal: Boolean(Number(x.Rol_Base)),
+      usuarios: Number(x.usuarios || 0), activos: Number(x.activos || 0), bajas: Number(x.bajas || 0)
+    }))
+  });
 }));
 
 router.post('/roles', contexto('ROL_CREADO', 'Roles', 'Rol'), soloCampos(['rol', 'nivel']), asincrono(async (req, res) => {
   const v = V.validarRol(req.body);
   if (!v.ok) throw validacionEvadida(v.errores);
-  const r = await consulta('INSERT INTO Rol (Rol, Nivel_Acceso) VALUES (@rol, @nivel)', v.datos);
+  const r = await consulta('INSERT INTO Rol (Rol, Nivel_Acceso, Rol_Base) VALUES (@rol, @nivel, 0)', v.datos);
   await bitacora.registrar(req, {
     accion: 'ROL_CREADO', modulo: 'Roles', tabla: 'Rol', idRegistro: r.insertId,
     descripcion: `Creó el rol "${v.datos.rol}" con nivel de acceso "${v.datos.nivel}"`,
@@ -340,6 +453,46 @@ router.put('/roles/:id', contexto('ROL_EDITADO', 'Roles', 'Rol'), soloCampos(['r
     });
   }
   res.json({ mensaje: dif.campos.length ? 'Rol actualizado.' : 'No había cambios que guardar.' });
+}));
+
+/**
+ * Eliminar un rol: solo los que se agregaron después (los principales del sistema no se borran)
+ * y solo si nadie lo tiene. Si únicamente lo conservan usuarios dados de baja, esos pasan al
+ * rol Cliente (no pueden iniciar sesión; la bitácora guarda el rol que tenían en cada movimiento).
+ */
+router.delete('/roles/:id', contexto('ROL_ELIMINADO', 'Roles', 'Rol'), asincrono(async (req, res) => {
+  const id = idValido(req.params.id);
+  const resultado = await transaccion(async (cx) => {
+    const [rol] = await consulta(`
+      SELECT r.idRol, r.Rol, r.Nivel_Acceso, r.Rol_Base,
+             (SELECT COUNT(*) FROM Usuario u WHERE u.idRol = r.idRol AND u.Estado <> 'Eliminado') AS usuarios,
+             (SELECT COUNT(*) FROM Usuario u WHERE u.idRol = r.idRol AND u.Estado = 'Eliminado') AS bajas
+        FROM Rol r WITH (UPDLOCK, ROWLOCK) WHERE r.idRol = @id`, { id }, cx);
+    if (!rol) throw new ErrorApp(404, 'El rol no existe.');
+    if (Number(rol.Rol_Base) || esRolDelSistema(rol.Rol)) {
+      throw new ErrorApp(409, `"${rol.Rol}" es uno de los roles principales del sistema y no se puede eliminar.`);
+    }
+    if (id === req.usuario.idRol) throw new ErrorApp(409, 'No puedes eliminar el rol que tú mismo tienes.');
+    const n = Number(rol.usuarios);
+    if (n) {
+      throw new ErrorApp(409, `"${rol.Rol}" lo ${n === 1 ? 'tiene 1 usuario' : `tienen ${n} usuarios`}. Cámbiale${n === 1 ? '' : 's'} el rol en Usuarios antes de eliminarlo.`);
+    }
+    const bajas = Number(rol.bajas);
+    if (bajas) {
+      const [cliente] = await consulta(`SELECT TOP (1) r.idRol FROM Rol r WHERE ${SQL_ROL.cliente}`, {}, cx);
+      if (!cliente) throw new ErrorApp(409, `"${rol.Rol}" lo conservan ${bajas} usuario(s) dado(s) de baja y no existe el rol Cliente para moverlos.`);
+      await consulta("UPDATE Usuario SET idRol = @destino WHERE idRol = @id AND Estado = 'Eliminado'", { destino: cliente.idRol, id }, cx);
+    }
+    await consulta('DELETE FROM Rol WHERE idRol = @id', { id }, cx);
+    return { rol, bajas };
+  });
+  const { rol, bajas } = resultado;
+  await bitacora.registrar(req, {
+    accion: 'ROL_ELIMINADO', modulo: 'Roles', tabla: 'Rol', idRegistro: id,
+    descripcion: `Eliminó el rol "${rol.Rol}" (nivel ${rol.Nivel_Acceso})${bajas ? `. ${bajas} usuario(s) dado(s) de baja que lo tenían quedaron como Cliente` : ''}`,
+    antes: { rol: rol.Rol, nivel: rol.Nivel_Acceso }
+  });
+  res.json({ mensaje: `Rol "${rol.Rol}" eliminado.` });
 }));
 
 /* =================================================================== */

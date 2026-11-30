@@ -47,14 +47,14 @@ const nombrePuesto = (p) => V.NOMBRES_PUESTO[p] || p;
 /*  Consultas                                                          */
 /* ------------------------------------------------------------------ */
 const SELECT_PARTIDO = `
-  SELECT j.idJuego, j.Jornada AS jornada, j.Estado_Juego AS estadoJuego,
+  SELECT j.idJuego, j.Jornada AS jornada, j.Fase AS fase, j.Estado_Juego AS estadoJuego,
          CONVERT(CHAR(10), j.Fecha_Juego, 23) AS fecha,
          REPLACE(LEFT(CONVERT(CHAR(8), j.Fecha_Juego, 108), 5), ':', '.') AS horaJuego,
          r.idReserva, r.Folio AS folio, r.idPago,
          LEFT(CONVERT(CHAR(8), r.Hora_Inicio, 108), 5) AS inicio, LEFT(CONVERT(CHAR(8), r.Hora_Fin, 108), 5) AS fin,
          e.Estado_Reserva AS estadoReserva,
          c.idCancha, c.Cancha AS cancha, c.Estado_Cancha AS estadoCancha, tc.idTipo_Cancha AS idTipo, tc.Tipo_Cancha AS superficie,
-         t.idTorneo, t.Torneo AS torneo,
+         t.idTorneo, t.Torneo AS torneo, t.Formato AS formato,
          el.idEquipo AS idLocal, el.Equipo AS local, ev.idEquipo AS idVisitante, ev.Equipo AS visitante,
          CASE WHEN j.Fecha_Juego < GETDATE() THEN 1 ELSE 0 END AS yaPaso
     FROM Juego j
@@ -82,7 +82,8 @@ function normalizarPartido(p) {
     fin = `${dos(Math.floor(m / 60) % 24)}:${dos(m % 60)}`;
   }
   return {
-    idJuego: Number(p.idJuego), jornada: Number(p.jornada), estadoJuego: p.estadoJuego,
+    idJuego: Number(p.idJuego), jornada: Number(p.jornada), fase: p.fase || 'Regular', estadoJuego: p.estadoJuego,
+    sorteo: Boolean(p.formato), etiqueta: V.etiquetaJornada(Number(p.jornada), p.fase),
     fecha: p.fecha, inicio, fin, folio: p.folio || null, idReserva: p.idReserva ? Number(p.idReserva) : null,
     pagado: Boolean(p.idPago), estadoReserva: p.estadoReserva || null,
     idCancha: Number(p.idCancha), cancha: p.cancha, idTipo: Number(p.idTipo), superficie: p.superficie,
@@ -272,10 +273,10 @@ router.get('/', asincrono(async (req, res) => {
 /*  Catálogos para los formularios                                     */
 /* ------------------------------------------------------------------ */
 router.get('/catalogos', asincrono(async (req, res) => {
-  const [torneos, tipos, canchas, equipos] = await consulta(`
+  const [torneos, tipos, canchas, equipos, inscritos] = await consulta(`
     SELECT t.idTorneo AS id, t.Torneo AS nombre, t.idTipo_Cancha AS idTipo, tc.Tipo_Cancha AS tipo,
            CONVERT(CHAR(10), t.Fecha_Inicio, 23) AS fechaInicio, CONVERT(CHAR(10), t.Fecha_Fin, 23) AS fechaFin,
-           t.Costo AS costo, t.Estado_Torneo AS estado,
+           t.Costo AS costo, t.Estado_Torneo AS estado, t.Formato AS formato,
            (SELECT ISNULL(MAX(j.Jornada), 0) FROM Juego j WHERE j.idTorneo = t.idTorneo) AS ultimaJornada
       FROM Torneo t JOIN Tipo_Cancha tc ON tc.idTipo_Cancha = t.idTipo_Cancha
      ORDER BY t.Fecha_Inicio DESC, t.Torneo;
@@ -283,9 +284,14 @@ router.get('/catalogos', asincrono(async (req, res) => {
     SELECT c.idCancha AS id, c.Cancha AS nombre, c.idTipo_Cancha AS idTipo, tc.Tipo_Cancha AS tipo
       FROM Cancha c JOIN Tipo_Cancha tc ON tc.idTipo_Cancha = c.idTipo_Cancha
      WHERE c.Estado_Cancha = 'Activa' ORDER BY c.Cancha;
-    SELECT q.idEquipo AS id, q.Equipo AS nombre FROM Equipo q ORDER BY q.Equipo;`);
+    SELECT q.idEquipo AS id, q.Equipo AS nombre FROM Equipo q ORDER BY q.Equipo;
+    SELECT idTorneo, idEquipo FROM Inscripcion_Torneo;`);
   res.json({
-    torneos: torneos.map((t) => ({ ...t, costo: Number(t.costo), ultimaJornada: Number(t.ultimaJornada) })),
+    // equipos: los inscritos en el torneo (solo ellos pueden jugar sus partidos)
+    torneos: torneos.map((t) => ({
+      ...t, costo: Number(t.costo), ultimaJornada: Number(t.ultimaJornada),
+      equipos: inscritos.filter((i) => Number(i.idTorneo) === Number(t.id)).map((i) => Number(i.idEquipo))
+    })),
     tipos, canchas, equipos, arbitros: await arbitrosActivos(), duraciones: V.DURACIONES, horarios: V.horarios()
   });
 }));
@@ -312,30 +318,6 @@ router.get('/disponibilidad', asincrono(async (req, res) => {
   const lista = (await arbitrosActivos()).map((a) => ({ ...a, id: Number(a.id), libre: !ocupado.has(Number(a.id)), ocupadoEn: ocupado.get(Number(a.id)) || null }));
   res.json({ arbitros: lista, disponibles: lista.filter((a) => a.libre).length });
 }));
-
-/* ------------------------------------------------------------------ */
-/*  Torneos                                                            */
-/* ------------------------------------------------------------------ */
-router.post('/torneos', contexto('TORNEO_CREADO', 'Árbitros', 'Torneo'), soloCampos(['nombre', 'idTipo', 'fechaInicio', 'fechaFin', 'costo']),
-  asincrono(async (req, res) => {
-    const v = V.validarTorneo(req.body);
-    if (!v.ok) throw validacionEvadida(v.errores);
-    const d = v.datos;
-    const [r0] = await consulta(`
-      SELECT (SELECT Tipo_Cancha FROM Tipo_Cancha WHERE idTipo_Cancha = @idTipo) AS tipo,
-             (SELECT COUNT(*) FROM Torneo WHERE Torneo = @nombre) AS repetido`, d);
-    if (!r0.tipo) throw errorValidacion({ idTipo: 'La modalidad no existe.' });
-    if (Number(r0.repetido)) throw errorValidacion({ nombre: 'Ya existe un torneo con ese nombre.' });
-    const r = await consulta(`
-      INSERT INTO Torneo (idTipo_Cancha, Torneo, Fecha_Inicio, Fecha_Fin, Costo, Estado_Torneo)
-      VALUES (@idTipo, @nombre, @fechaInicio, @fechaFin, @costo, 'Abierto')`, d);
-    await bitacora.registrar(req, {
-      accion: 'TORNEO_CREADO', modulo: 'Árbitros', tabla: 'Torneo', idRegistro: r.insertId,
-      descripcion: `Creó el torneo "${d.nombre}" (${r0.tipo}) del ${d.fechaInicio} al ${d.fechaFin}`,
-      despues: { torneo: d.nombre, modalidad: r0.tipo, inicio: d.fechaInicio, fin: d.fechaFin, costo: d.costo }
-    });
-    res.status(201).json({ mensaje: `Torneo "${d.nombre}" creado.`, torneo: { id: r.insertId, nombre: d.nombre, idTipo: d.idTipo, tipo: r0.tipo } });
-  }));
 
 /* ------------------------------------------------------------------ */
 /*  Partidos: programar, editar y eliminar                             */
@@ -394,11 +376,15 @@ router.post('/partidos', contexto('PARTIDO_PROGRAMADO', 'Árbitros', 'Juego'), s
     try {
       resultado = await transaccion(async (cx) => {
         const [t] = await consulta(`
-          SELECT t.idTorneo, t.Torneo AS nombre, t.idTipo_Cancha AS idTipo, tc.Tipo_Cancha AS tipo, t.Estado_Torneo AS estado,
+          SELECT t.idTorneo, t.Torneo AS nombre, t.idTipo_Cancha AS idTipo, tc.Tipo_Cancha AS tipo, t.Estado_Torneo AS estado, t.Formato AS formato,
                  CONVERT(CHAR(10), t.Fecha_Inicio, 23) AS inicio, CONVERT(CHAR(10), t.Fecha_Fin, 23) AS fin
             FROM Torneo t JOIN Tipo_Cancha tc ON tc.idTipo_Cancha = t.idTipo_Cancha WHERE t.idTorneo = @idTorneo`, d, cx);
         if (!t) throw errorValidacion({ idTorneo: 'El torneo no existe.' });
-        if (/finaliz|cancel|cerrad/i.test(t.estado)) throw errorValidacion({ idTorneo: `El torneo está ${t.estado.toLowerCase()}.` });
+        if (t.estado !== 'Abierto') throw errorValidacion({ idTorneo: `El torneo está ${t.estado.toLowerCase()}; ya no se programan partidos.` });
+        if (t.formato) {
+          throw errorValidacion({ idTorneo: `${t.nombre} tiene calendario por sorteo: sus partidos se programan solos. ` +
+            'Si necesitas mover uno, ábrelo y cambia su fecha, hora o cancha.' });
+        }
         if (d.fecha < t.inicio || d.fecha > t.fin) {
           throw errorValidacion({ fecha: `El torneo se juega del ${t.inicio} al ${t.fin}.` });
         }
@@ -408,6 +394,13 @@ router.post('/partidos', contexto('PARTIDO_PROGRAMADO', 'Árbitros', 'Juego'), s
         const visitante = equipos.find((q) => Number(q.idEquipo) === d.idVisitante);
         if (!local) throw errorValidacion({ idLocal: 'El equipo no existe.' });
         if (!visitante) throw errorValidacion({ idVisitante: 'El equipo no existe.' });
+        const inscritos = new Set((await consulta(
+          'SELECT idEquipo FROM Inscripcion_Torneo WHERE idTorneo = @idTorneo AND idEquipo IN (@ids)',
+          { idTorneo: d.idTorneo, ids: [d.idLocal, d.idVisitante] }, cx)).map((i) => Number(i.idEquipo)));
+        const noInscrito = {};
+        if (!inscritos.has(d.idLocal)) noInscrito.idLocal = `${local.nombre} no está inscrito en ${t.nombre}. Inscríbelo en Torneos → Editar torneo.`;
+        if (!inscritos.has(d.idVisitante)) noInscrito.idVisitante = `${visitante.nombre} no está inscrito en ${t.nombre}. Inscríbelo en Torneos → Editar torneo.`;
+        if (Object.keys(noInscrito).length) throw errorValidacion(noInscrito);
 
         const cancha = await revisarHorario(cx, { ...d, idTipo: t.idTipo, inicio: d.horaInicio, fin: d.horaFin });
         const puestos = V.puestosDe(t.tipo);
@@ -448,7 +441,7 @@ router.post('/partidos', contexto('PARTIDO_PROGRAMADO', 'Árbitros', 'Juego'), s
   const p = resultado.partido;
   await bitacora.registrar(req, {
     accion: 'PARTIDO_PROGRAMADO', modulo: 'Árbitros', tabla: 'Juego', idRegistro: p.idJuego,
-    descripcion: `Programó ${p.torneo} · Jornada ${p.jornada}: ${etiquetaPartido(p)}. Reserva ${p.folio}` +
+    descripcion: `Programó ${p.torneo} · ${p.etiqueta}: ${etiquetaPartido(p)}. Reserva ${p.folio}` +
       (resultado.cambios.length ? `. Árbitros: ${resultado.cambios.join('; ')}` : ''),
     despues: { partido: `${p.local} vs ${p.visitante}`, torneo: p.torneo, fecha: p.fecha, horario: `${p.inicio}-${p.fin}`, cancha: p.cancha, folio: p.folio }
   });
@@ -472,7 +465,11 @@ router.put('/partidos/:id', contexto('PARTIDO_EDITADO', 'Árbitros', 'Juego'), s
   const { antes, despues, cambios } = await transaccion(async (cx) => {
     const antes = await partidoPorId(id, cx, { bloquear: true });
     if (!antes) throw new ErrorApp(404, 'El partido no existe.');
-    if (antes.yaPaso) throw new ErrorApp(409, 'Este partido ya se jugó; se conserva como historial y no se puede editar.');
+    if (antes.estadoJuego === 'Cancelado') throw new ErrorApp(409, 'Este partido está cancelado; ya no se puede editar.');
+    if (antes.yaPaso || antes.estadoJuego === 'Finalizado') throw new ErrorApp(409, 'Este partido ya se jugó; se conserva como historial y no se puede editar.');
+    if (antes.sorteo && d.jornada !== antes.jornada) {
+      throw errorValidacion({ jornada: `La ${antes.fase === 'Regular' ? 'jornada' : 'ronda'} la definió el sorteo; solo puedes cambiar fecha, hora, cancha y árbitros.` });
+    }
     const [t] = await consulta(`SELECT CONVERT(CHAR(10), Fecha_Inicio, 23) AS inicio, CONVERT(CHAR(10), Fecha_Fin, 23) AS fin
                                   FROM Torneo WHERE idTorneo = @idTorneo`, { idTorneo: antes.idTorneo }, cx);
     if (d.fecha < t.inicio || d.fecha > t.fin) throw errorValidacion({ fecha: `El torneo se juega del ${t.inicio} al ${t.fin}.` });
@@ -496,7 +493,7 @@ router.put('/partidos/:id', contexto('PARTIDO_EDITADO', 'Árbitros', 'Juego'), s
       await consulta(`UPDATE Reserva SET idCancha = @idCancha, Fecha_Reserva = @fecha, Hora_Inicio = @inicio, Hora_Fin = @fin,
                              Descripcion = @descripcion WHERE idReserva = @idReserva`, {
         idCancha: d.idCancha, fecha: d.fecha, inicio: `${d.horaInicio}:00`, fin: `${d.horaFin}:00`, idReserva: antes.idReserva,
-        descripcion: `${antes.torneo} · Jornada ${d.jornada} · ${antes.local} vs ${antes.visitante}`.slice(0, 255)
+        descripcion: `${antes.torneo} · ${V.etiquetaJornada(d.jornada, antes.fase)} · ${antes.local} vs ${antes.visitante}`.slice(0, 255)
       }, cx);
     }
     const despues = await partidoPorId(id, cx);
@@ -526,7 +523,11 @@ router.delete('/partidos/:id', contexto('PARTIDO_ELIMINADO', 'Árbitros', 'Juego
   const { partido, quitados } = await transaccion(async (cx) => {
     const partido = await partidoPorId(id, cx, { bloquear: true });
     if (!partido) throw new ErrorApp(404, 'El partido no existe.');
-    if (partido.yaPaso) throw new ErrorApp(409, 'Este partido ya se jugó; se conserva como historial.');
+    if (partido.yaPaso || partido.estadoJuego === 'Finalizado') throw new ErrorApp(409, 'Este partido ya se jugó; se conserva como historial.');
+    if (partido.estadoJuego === 'Cancelado') throw new ErrorApp(409, 'Este partido está cancelado; se conserva como historial.');
+    if (modo === 'partido' && partido.fase !== 'Regular') {
+      throw new ErrorApp(409, `Es un partido de ${partido.fase.toLowerCase()}. Para quitarlo, deshaz su ronda en Torneos → ${partido.torneo} → Partidos.`);
+    }
     const quitados = await consulta(`${SELECT_ASIGNACION} WHERE a.idJuego = @id`, { id }, cx);
     if (modo === 'partido' && partido.pagado) {
       throw new ErrorApp(409, `No se puede eliminar: la reserva ${partido.folio} ya tiene un pago registrado. ` +

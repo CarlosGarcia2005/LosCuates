@@ -23,7 +23,7 @@ const MAX_DIAS = 732;
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const MES_CORTO = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const MODULOS = ['Reservas', 'Pagos', 'Canchas', 'Equipos', 'Árbitros', 'Limpieza', 'Usuarios', 'Roles', 'Reportes', 'Perfil', 'Bitácora'];
+const MODULOS = ['Reservas', 'Pagos', 'Canchas', 'Torneos', 'Equipos', 'Árbitros', 'Limpieza', 'Usuarios', 'Roles', 'Reportes', 'Perfil', 'Bitácora'];
 
 const dos = (n) => String(n).padStart(2, '0');
 const fechaIso = (f) => `${f.getFullYear()}-${dos(f.getMonth() + 1)}-${dos(f.getDate())}`;

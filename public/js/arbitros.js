@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const { api, h, aviso, mostrarErrores, limpiarErrores, limpiarAlEscribir, ocupado, iniciales, numero, fechaHora } = window.App;
-  const { confirmar, llenarSelect } = window.Panel;
+  const { confirmar } = window.Panel;
   const { icono, paginacion, abrirEmergente, cerrarEmergente, F, colorCancha, opciones, sondeo } = window.UI;
   const V = window.Validacion;
   const $ = (id) => document.getElementById(id);
@@ -19,7 +19,8 @@
 
   const estado = {
     semana: null, filtro: '', pagina: 1, datos: null, seleccionado: null, tipoLibre: '7',
-    disponibilidad: null, catalogos: null, partidoEditando: null, historial: { tipo: '', pagina: 1 }, reasignando: null
+    disponibilidad: null, catalogos: null, partidoEditando: null, historial: { tipo: '', pagina: 1 }, reasignando: null,
+    alGuardarPartido: null   // cuando el panel se abre desde Torneos, al guardar se avisa ahí en vez de ir a la semana
   };
 
   /* -------------------------------------------------------------- */
@@ -348,7 +349,21 @@
   }
 
   const torneoDe = (id) => (estado.catalogos.torneos.find((t) => String(t.id) === String(id)) || null);
-  const abierto = (t) => !/finaliz|cancel|cerrad/i.test(t.estado);
+  const abierto = (t) => t.estado === 'Abierto';
+
+  /** Local y visitante: solo los equipos inscritos en el torneo elegido. */
+  function llenarEquipos() {
+    const t = torneoDe(campos.idTorneo.value);
+    const inscritos = t ? estado.catalogos.equipos.filter((q) => t.equipos.includes(Number(q.id))) : [];
+    const lista = inscritos.map((q) => ({ valor: q.id, texto: q.nombre }));
+    const local = campos.idLocal.value, visitante = campos.idVisitante.value;
+    const vacio = (texto) => (!t ? 'Primero elige el torneo' : inscritos.length < 2 ? 'Inscribe al menos 2 equipos en el torneo' : texto);
+    opciones(campos.idLocal, lista, { vacio: vacio('Elige al equipo local'), valor: local });
+    opciones(campos.idVisitante, lista, { vacio: vacio('Elige al equipo visitante'), valor: visitante });
+    $('ptEquiposAyuda').textContent = !t ? ''
+      : inscritos.length < 2 ? `${t.nombre} tiene ${inscritos.length} equipo(s) inscrito(s). Inscríbelos en Torneos → Editar torneo.`
+        : `${inscritos.length} equipos inscritos en ${t.nombre}.`;
+  }
 
   function prepararTorneo() {
     const t = estado.partidoEditando ? torneoDe(estado.partidoEditando.idTorneo) : torneoDe(campos.idTorneo.value);
@@ -394,11 +409,16 @@
     return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   }
 
-  async function abrirPartido(idJuego) {
+  /**
+   * Abre el panel. Opciones (cuando se abre desde Torneos):
+   *   idTorneo  → torneo ya elegido · alGuardar(partido) → se llama al guardar en vez de ir a la semana.
+   */
+  async function abrirPartido(idJuego, { idTorneo = null, alGuardar = null } = {}) {
     if (!(await cargarCatalogos())) return;
     formPartido.reset();
     limpiarErrores(formPartido);
     estado.partidoEditando = null;
+    estado.alGuardarPartido = alGuardar;
     const c = estado.catalogos;
     const horas = c.horarios.map((x) => ({ valor: x.inicio, texto: x.inicio }));
     const nuevo = !idJuego;
@@ -408,11 +428,12 @@
     });
 
     if (nuevo) {
-      opciones(campos.idTorneo, c.torneos.filter(abierto).map((t) => ({ valor: t.id, texto: `${t.nombre} · ${t.tipo}` })),
-        { vacio: c.torneos.some(abierto) ? 'Elige el torneo' : 'No hay torneos abiertos: crea uno' });
-      const equipos = c.equipos.map((q) => ({ valor: q.id, texto: q.nombre }));
-      opciones(campos.idLocal, equipos, { vacio: 'Elige al equipo local' });
-      opciones(campos.idVisitante, equipos, { vacio: 'Elige al equipo visitante' });
+      // Los torneos con calendario por sorteo programan solos sus partidos
+      const manuales = c.torneos.filter((t) => abierto(t) && !t.formato);
+      opciones(campos.idTorneo, manuales.map((t) => ({ valor: t.id, texto: `${t.nombre} · ${t.tipo}` })), {
+        vacio: manuales.length ? 'Elige el torneo' : c.torneos.some(abierto) ? 'Los torneos abiertos tienen calendario por sorteo' : 'No hay torneos abiertos: crea uno',
+        valor: manuales.some((t) => t.id === Number(idTorneo)) ? idTorneo : ''
+      });
       opciones(campos.horaInicio, horas, { vacio: 'Hora' });
       campos.fecha.value = '';
       campos.fecha.min = F.hoy();
@@ -431,8 +452,11 @@
       $('ptResumen').hidden = false;
       $('ptResumen').replaceChildren(icono('balon'), h('div', null,
         h('strong', null, `${p.local} vs ${p.visitante}`),
-        h('small', null, `${p.torneo} · ${p.superficie} · Reserva ${p.folio || '—'}${p.pagado ? ' (pagada)' : ''}`)));
+        h('small', null, `${p.torneo} · ${p.etiqueta} · ${p.superficie} · Reserva ${p.folio || '—'}${p.pagado ? ' (pagada)' : ''}`)));
       campos.jornada.value = p.jornada;
+      // En un calendario por sorteo la jornada (o ronda) no se cambia
+      campos.jornada.disabled = Boolean(p.sorteo);
+      campos.jornada.title = p.sorteo ? 'La definió el sorteo del calendario' : '';
       campos.fecha.value = p.fecha;
       campos.fecha.min = F.hoy();
       const dur = V.aMinutos(p.fin) - V.aMinutos(p.inicio);
@@ -442,18 +466,28 @@
       $('dlgPartidoSub').textContent = 'Si cambias el día, la hora o la cancha, los árbitros deberán volver a confirmar.';
       $('btnGuardarPartido').textContent = 'Guardar cambios';
     }
+    if (nuevo) { campos.jornada.disabled = false; campos.jornada.title = ''; }
+    if (nuevo) {
+      llenarEquipos();
+      if (campos.idTorneo.value) prepararNuevo();
+    }
     prepararTorneo();
     if (estado.partidoEditando) campos.idCancha.value = String(estado.partidoEditando.idCancha);
     await pintarArbitrosPartido();
     $('dlgPartido').showModal();
   }
 
-  campos.idTorneo.addEventListener('change', () => {
+  /** Al elegir torneo: siguiente jornada, duración de su modalidad y fechas dentro del torneo. */
+  function prepararNuevo() {
     const t = torneoDe(campos.idTorneo.value);
-    if (t) {
-      campos.jornada.value = String(Math.min(99, (t.ultimaJornada || 0) + 1));
-      campos.duracion.value = V.esFutbol11(t.tipo) ? '120' : '60';
-    }
+    if (!t) return;
+    campos.jornada.value = String(Math.min(99, (t.ultimaJornada || 0) + 1));
+    campos.duracion.value = V.esFutbol11(t.tipo) ? '120' : '60';
+  }
+
+  campos.idTorneo.addEventListener('change', () => {
+    prepararNuevo();
+    llenarEquipos();
     pintarArbitrosPartido();
   });
   ['fecha', 'horaInicio', 'duracion'].forEach((n) => campos[n].addEventListener('change', pintarArbitrosPartido));
@@ -484,6 +518,11 @@
     if (!r.ok) return mostrarErrores(formPartido, r.datos.errores || {}, r.datos.mensaje);
     $('dlgPartido').close();
     aviso(r.datos.mensaje, 'exito', 6000);
+    if (estado.alGuardarPartido) {
+      const alGuardar = estado.alGuardarPartido;
+      estado.alGuardarPartido = null;
+      return alGuardar(r.datos.partido);
+    }
     // Ir a la semana del partido para verlo
     estado.semana = lunesDe(cuerpo.fecha);
     estado.pagina = 1;
@@ -493,34 +532,14 @@
 
   $('btnProgramarPartido').addEventListener('click', () => abrirPartido(null));
 
-  /* ---------- Nuevo torneo ---------- */
-  const formTorneo = $('formTorneo');
-  limpiarAlEscribir(formTorneo);
-  $('toCosto').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/[^\d.]/g, ''); });
-  $('btnNuevoTorneo').addEventListener('click', () => {
-    formTorneo.reset();
-    limpiarErrores(formTorneo);
-    llenarSelect($('toTipo'), estado.catalogos.tipos.map((t) => ({ valor: t.id, texto: t.nombre })), { vacio: 'Elige la modalidad' });
-    formTorneo.elements.fechaInicio.value = F.hoy();
-    $('dlgTorneo').showModal();
-    $('toNombre').focus();
-  });
-  formTorneo.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const datos = Object.fromEntries(['nombre', 'idTipo', 'fechaInicio', 'fechaFin', 'costo'].map((k) => [k, formTorneo.elements[k].value]));
-    const v = V.validarTorneo(datos);
-    if (!v.ok) return mostrarErrores(formTorneo, v.errores);
-    const boton = formTorneo.querySelector('[type=submit]');
-    ocupado(boton, true, 'Creando…');
-    const r = await api('POST', '/api/admin/arbitros/torneos', v.datos);
-    ocupado(boton, false);
-    if (!r.ok) return mostrarErrores(formTorneo, r.datos.errores || {}, r.datos.mensaje);
-    $('dlgTorneo').close();
-    aviso(r.datos.mensaje);
-    await cargarCatalogos();
-    opciones(campos.idTorneo, estado.catalogos.torneos.filter(abierto).map((t) => ({ valor: t.id, texto: `${t.nombre} · ${t.tipo}` })),
-      { vacio: 'Elige el torneo', valor: r.datos.torneo.id });
-    campos.idTorneo.dispatchEvent(new Event('change'));
+  /* ---------- Nuevo torneo (el mismo panel de Torneos) ---------- */
+  $('btnPartidoNuevoTorneo').addEventListener('click', () => {
+    window.Torneos.abrirNuevo(async (torneo) => {
+      await cargarCatalogos();
+      opciones(campos.idTorneo, estado.catalogos.torneos.filter(abierto).map((t) => ({ valor: t.id, texto: `${t.nombre} · ${t.tipo}` })),
+        { vacio: 'Elige el torneo', valor: torneo.id });
+      campos.idTorneo.dispatchEvent(new Event('change'));
+    });
   });
 
   /* ---------- Eliminar ---------- */
@@ -642,5 +661,11 @@
   });
 
   window.Panel.registrar('arbitros', 'Árbitros', () => cargar());
-  window.Arbitros = { confirmar };
+  window.Arbitros = {
+    confirmar,
+    /** Desde Torneos: "Programar partido" con el torneo ya elegido. */
+    programarPartido: (idTorneo, alGuardar) => abrirPartido(null, { idTorneo, alGuardar }),
+    /** Desde Torneos: editar un partido que aún no se juega (horario, cancha y árbitros). */
+    editarPartido: (idJuego, alGuardar) => abrirPartido(idJuego, { alGuardar })
+  };
 })();

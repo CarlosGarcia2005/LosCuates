@@ -20,7 +20,7 @@ const router = express.Router();
 const SELECT_MIA = `
   SELECT a.idAsignacion_Arbitro AS id, a.idUsuario, a.Rol_Arbitro AS puesto, a.Estado_Asignacion AS estado,
          a.Motivo_Rechazo AS motivo, a.Fecha_Asignacion AS fechaAsignacion, a.Fecha_Respuesta AS fechaRespuesta,
-         j.idJuego, j.Jornada AS jornada, CONVERT(CHAR(10), j.Fecha_Juego, 23) AS fecha,
+         j.idJuego, j.Jornada AS jornada, j.Fase AS fase, CONVERT(CHAR(10), j.Fecha_Juego, 23) AS fecha,
          LEFT(CONVERT(CHAR(8), r.Hora_Inicio, 108), 5) AS inicio, LEFT(CONVERT(CHAR(8), r.Hora_Fin, 108), 5) AS fin,
          c.Cancha AS cancha, tc.Tipo_Cancha AS superficie, t.Torneo AS torneo,
          el.Equipo AS local, ev.Equipo AS visitante,

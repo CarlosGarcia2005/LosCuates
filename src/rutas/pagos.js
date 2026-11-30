@@ -4,8 +4,9 @@
 //  La reserva (folio RES-xxxxx) siempre es automática: la de la reserva o la
 //  que apartó la cancha para el partido. Aquí no se escribe a mano.
 //    GET  /?fecha&q&estado&todos&pagina   indicadores + movimientos + comprobantes por revisar
-//    GET  /catalogos                      torneos con juegos sin pagar y métodos de pago
+//    GET  /catalogos                      juegos e inscripciones sin pagar y métodos de pago
 //    POST /                               registrar el pago de un juego (Torneo → Juego)
+//    POST /inscripciones                  registrar el pago de la inscripción de un equipo a un torneo
 //    POST /:id/validar  ·  POST /:id/discrepancia  ·  GET|PUT /:id/comprobante  ·  GET /exportar
 // =====================================================================
 const express = require('express');
@@ -112,8 +113,8 @@ router.get('/', asincrono(async (req, res) => {
 
 /** Torneos que tienen juegos con la reserva aún sin pagar, y métodos de pago. */
 router.get('/catalogos', asincrono(async (req, res) => {
-  const [juegos, metodos] = await consulta(`
-    SELECT t.idTorneo, t.Torneo AS torneo, j.idJuego, j.Jornada AS jornada,
+  const [juegos, metodos, pendientes] = await consulta(`
+    SELECT t.idTorneo, t.Torneo AS torneo, j.idJuego, j.Jornada AS jornada, j.Fase AS fase,
            CONVERT(CHAR(10), j.Fecha_Juego, 23) AS fecha, LEFT(CONVERT(CHAR(8), r.Hora_Inicio, 108), 5) AS inicio,
            LEFT(CONVERT(CHAR(8), r.Hora_Fin, 108), 5) AS fin, r.idReserva, r.Folio AS folio, c.Cancha AS cancha,
            el.Equipo AS local, ev.Equipo AS visitante, u.Nombre + ' ' + u.Apellido_Paterno AS cliente
@@ -127,15 +128,54 @@ router.get('/catalogos', asincrono(async (req, res) => {
       JOIN Equipo ev ON ev.idEquipo = j.idEquipo_Visitante
      WHERE r.idPago IS NULL AND e.Estado_Reserva = 'Pendiente' AND j.Estado_Juego <> 'Cancelado'
      ORDER BY t.Torneo, j.Fecha_Juego;
-    SELECT idMetodo_Pago AS id, Metodo_Pago AS nombre FROM Metodo_Pago ORDER BY idMetodo_Pago;`);
+    SELECT idMetodo_Pago AS id, Metodo_Pago AS nombre FROM Metodo_Pago ORDER BY idMetodo_Pago;
+    SELECT t.idTorneo, t.Torneo AS torneo, t.Costo AS costo, i.idEquipo, q.Equipo AS equipo,
+           CONCAT(u.Nombre, ' ', u.Apellido_Paterno) AS responsable, i.Fecha_Inscripcion AS fechaInscripcion
+      FROM Inscripcion_Torneo i
+      JOIN Torneo t ON t.idTorneo = i.idTorneo
+      JOIN Equipo q ON q.idEquipo = i.idEquipo
+      JOIN Usuario u ON u.idUsuario = q.idUsuario
+     WHERE i.idPago IS NULL AND t.Costo > 0 AND t.Estado_Torneo <> 'Cancelado'
+     ORDER BY t.Torneo, q.Equipo;`);
   const torneos = [];
   for (const j of juegos) {
     let t = torneos.find((x) => x.id === Number(j.idTorneo));
     if (!t) torneos.push(t = { id: Number(j.idTorneo), nombre: j.torneo, juegos: [] });
     t.juegos.push({ ...j, idJuego: Number(j.idJuego), idReserva: Number(j.idReserva) });
   }
-  res.json({ torneos, metodos });
+  // Inscripciones a torneos que aún no tienen pago
+  const inscripciones = [];
+  for (const i of pendientes) {
+    let t = inscripciones.find((x) => x.id === Number(i.idTorneo));
+    if (!t) inscripciones.push(t = { id: Number(i.idTorneo), nombre: i.torneo, costo: Number(i.costo), equipos: [] });
+    t.equipos.push({ idEquipo: Number(i.idEquipo), equipo: i.equipo, responsable: i.responsable, fechaInscripcion: i.fechaInscripcion });
+  }
+  res.json({ torneos, inscripciones, metodos });
 }));
+
+/* ------------------------------------------------------------------ */
+/*  Registrar el pago de una inscripción a torneo                      */
+/* ------------------------------------------------------------------ */
+router.post('/inscripciones', contexto('PAGO_REGISTRADO', 'Pagos', 'Pago'),
+  soloCampos(['idTorneo', 'idEquipo', 'monto', 'idMetodoPago', 'referencia']), asincrono(async (req, res) => {
+    const v = V.validarPagoInscripcion(req.body);
+    if (!v.ok) throw validacionEvadida(v.errores);
+    const d = v.datos;
+    const pago = await transaccion((cx) => P.pagarInscripcion(cx, d.idTorneo, d.idEquipo, d));
+    const detalle = await P.pagoPorId(pago.idPago);
+    await bitacora.registrar(req, {
+      accion: 'PAGO_REGISTRADO', modulo: 'Pagos', tabla: 'Pago', idRegistro: pago.idPago,
+      descripcion: `Registró un pago de ${P.dinero(d.monto)} (${pago.metodo}) de la inscripción de ${pago.equipo} a ${pago.torneo}` +
+        `${d.referencia ? `, referencia ${d.referencia}` : ''}` +
+        (pago.estadoPago === 'Pagado' ? '. Inscripción pagada.' : '. Queda por validar.'),
+      despues: { torneo: pago.torneo, equipo: pago.equipo, monto: d.monto, metodo: pago.metodo, estado: pago.estadoPago, referencia: d.referencia }
+    });
+    res.status(201).json({
+      mensaje: pago.estadoPago === 'Pagado' ? `Pago registrado. La inscripción de ${pago.equipo} quedó pagada.`
+        : `Pago registrado. La inscripción de ${pago.equipo} queda por validar: sube o revisa el comprobante.`,
+      pago: detalle
+    });
+  }));
 
 /* ------------------------------------------------------------------ */
 /*  Registrar el pago de un juego de torneo                            */

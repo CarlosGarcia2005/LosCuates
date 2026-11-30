@@ -119,15 +119,18 @@
     return datos;
   }
 
+  /** Botón "ocupado" mientras se guarda; al terminar recupera su contenido (texto e ícono) tal como estaba. */
+  const contenidoOriginal = new WeakMap();
   function ocupado(boton, activo, texto) {
     if (!boton) return;
     if (activo) {
-      boton.dataset.textoOriginal = boton.dataset.textoOriginal || boton.textContent;
+      if (!contenidoOriginal.has(boton)) contenidoOriginal.set(boton, [...boton.childNodes]);
       boton.disabled = true;
       boton.textContent = texto || 'Procesando…';
     } else {
       boton.disabled = false;
-      if (boton.dataset.textoOriginal) boton.textContent = boton.dataset.textoOriginal;
+      const original = contenidoOriginal.get(boton);
+      if (original) { boton.replaceChildren(...original); contenidoOriginal.delete(boton); }
     }
   }
 

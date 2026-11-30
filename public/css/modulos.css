@@ -700,3 +700,45 @@ span.tarea-estado { cursor: default; }
 .celda-con-punto .texto-normal { color: var(--texto); }
 /* "Rechazado" sin rechazos: caja neutra */
 .estado-caja--mal.estado-caja--cero { background: transparent; border-color: var(--borde); }
+
+/* =====================================================================
+   Color de la cancha según su nombre ("Cancha Lila" → lila).
+   Sin color en el nombre → ícono en blanco con sus líneas (cc-ninguno).
+   ===================================================================== */
+.cc { --cc-fondo: #fff; --cc-borde: #d6dde6; --cc-relleno: #fff; --cc-linea: #475569; --cc: #94a3b8; }
+.cc-azul { --cc-fondo: #eff6ff; --cc-borde: #bfdbfe; --cc-relleno: #60a5fa; --cc-linea: #1e3a8a; --cc: #2563eb; }
+.cc-celeste { --cc-fondo: #f0f9ff; --cc-borde: #bae6fd; --cc-relleno: #7dd3fc; --cc-linea: #075985; --cc: #0ea5e9; }
+.cc-turquesa { --cc-fondo: #f0fdfa; --cc-borde: #99f6e4; --cc-relleno: #5eead4; --cc-linea: #115e59; --cc: #14b8a6; }
+.cc-verde { --cc-fondo: #f0fdf4; --cc-borde: #bbf7d0; --cc-relleno: #4ade80; --cc-linea: #14532d; --cc: #16a34a; }
+.cc-lima { --cc-fondo: #f7fee7; --cc-borde: #d9f99d; --cc-relleno: #a3e635; --cc-linea: #365314; --cc: #65a30d; }
+.cc-amarillo { --cc-fondo: #fefce8; --cc-borde: #fef08a; --cc-relleno: #fde047; --cc-linea: #713f12; --cc: #eab308; }
+.cc-dorado { --cc-fondo: #fffbeb; --cc-borde: #fde68a; --cc-relleno: #fbbf24; --cc-linea: #78350f; --cc: #d97706; }
+.cc-naranja { --cc-fondo: #fff7ed; --cc-borde: #fed7aa; --cc-relleno: #fb923c; --cc-linea: #7c2d12; --cc: #ea580c; }
+.cc-rojo { --cc-fondo: #fef2f2; --cc-borde: #fecaca; --cc-relleno: #f87171; --cc-linea: #7f1d1d; --cc: #dc2626; }
+.cc-vino { --cc-fondo: #fdf2f4; --cc-borde: #f3c1cb; --cc-relleno: #9f1239; --cc-linea: #fde2e7; --cc: #9f1239; }
+.cc-rosa { --cc-fondo: #fdf2f8; --cc-borde: #fbcfe8; --cc-relleno: #f9a8d4; --cc-linea: #831843; --cc: #ec4899; }
+.cc-fucsia { --cc-fondo: #fdf4ff; --cc-borde: #f5d0fe; --cc-relleno: #e879f9; --cc-linea: #701a75; --cc: #c026d3; }
+.cc-lila { --cc-fondo: #faf5ff; --cc-borde: #e9d5ff; --cc-relleno: #d8b4fe; --cc-linea: #6b21a8; --cc: #a855f7; }
+.cc-morado { --cc-fondo: #f5f3ff; --cc-borde: #ddd6fe; --cc-relleno: #8b5cf6; --cc-linea: #2e1065; --cc: #7c3aed; }
+.cc-cafe { --cc-fondo: #faf6f2; --cc-borde: #e7d6c6; --cc-relleno: #a47551; --cc-linea: #3b2414; --cc: #92400e; }
+.cc-gris { --cc-fondo: #f8fafc; --cc-borde: #e2e8f0; --cc-relleno: #94a3b8; --cc-linea: #1e293b; --cc: #64748b; }
+.cc-negro { --cc-fondo: #f1f5f9; --cc-borde: #cbd5e1; --cc-relleno: #1f2937; --cc-linea: #e5e7eb; --cc: #111827; }
+.cc-blanco { --cc-fondo: #ffffff; --cc-borde: #d6dde6; --cc-relleno: #ffffff; --cc-linea: #475569; --cc: #94a3b8; }
+.cc-ninguno { --cc-fondo: #ffffff; --cc-borde: #d6dde6; --cc-relleno: #ffffff; --cc-linea: #475569; --cc: #94a3b8; }
+.mosaico.cc { background: var(--cc-fondo); border-color: var(--cc-borde); color: var(--cc-linea); }
+.mosaico.cc svg { width: 26px; height: 26px; stroke-width: 1.5; }
+.mosaico.cc svg rect { fill: var(--cc-relleno); }
+/* Punto y anillo de la cancha en tablas y fichas (Árbitros, Torneos, Mis partidos) */
+.celda-con-punto.cc .anillo { color: var(--cc); }
+.punto-dato.cc { background: var(--cc); }
+.celda-con-punto.cc-ninguno .anillo, .celda-con-punto.cc-blanco .anillo { color: #94a3b8; }
+.punto-dato.cc-ninguno, .punto-dato.cc-blanco { background: #fff; box-shadow: inset 0 0 0 1.5px #94a3b8; }
+/* Vista previa del color en el panel Nueva cancha */
+.vista-color { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px dashed var(--borde); border-radius: 12px; background: var(--fondo); }
+.vista-color strong { display: block; font-size: .9rem; }
+.vista-color small { display: block; color: var(--texto-3); font-size: .8rem; line-height: 1.35; }
+
+/* Roles principales (con candado) y detalles del diálogo de confirmación */
+.etiqueta--candado svg { width: 12px; height: 12px; }
+.lista-motivos { margin: 10px 0 0; padding-left: 18px; color: var(--texto-2); font-size: .9rem; line-height: 1.45; }
+.lista-motivos li + li { margin-top: 4px; }

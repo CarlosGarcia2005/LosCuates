@@ -4,6 +4,10 @@
 // =====================================================================
 require('dotenv').config();
 
+// Hora de México para toda la app (Vercel y Azure trabajan en UTC, 6 horas adelante).
+// Se puede cambiar con ZONA_HORARIA en .env (ej. America/Monterrey).
+process.env.TZ = process.env.ZONA_HORARIA || 'America/Mexico_City';
+
 const path = require('path');
 const express = require('express');
 
@@ -67,6 +71,7 @@ app.use('/api/admin/canchas', requiereSesion, requiereAdmin, require('./src/ruta
 app.use('/api/admin/reservas', requiereSesion, requiereAdmin, require('./src/rutas/reservas'));
 app.use('/api/admin/seguridad', requiereSesion, requiereAdmin, require('./src/rutas/seguridad'));
 app.use('/api/admin/equipos', requiereSesion, requiereAdmin, require('./src/rutas/equipos'));
+app.use('/api/admin/torneos', requiereSesion, requiereAdmin, require('./src/rutas/torneos'));
 app.use('/api/admin/arbitros', requiereSesion, requiereAdmin, require('./src/rutas/arbitros'));
 app.use('/api/admin/pagos', requiereSesion, requiereAdmin, require('./src/rutas/pagos'));
 app.use('/api/admin/reportes', requiereSesion, requiereAdmin, require('./src/rutas/reportes'));
@@ -121,13 +126,24 @@ async function revisarBaseDeDatos() {
       (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
         WHERE (LOWER(TABLE_NAME) = 'pago' AND COLUMN_NAME = 'Estado_Pago')
            OR (LOWER(TABLE_NAME) = 'juego' AND COLUMN_NAME = 'idReserva')
-           OR (LOWER(TABLE_NAME) = 'asignacion_arbitro' AND COLUMN_NAME = 'Fecha_Respuesta')) AS modulos`);
+           OR (LOWER(TABLE_NAME) = 'asignacion_arbitro' AND COLUMN_NAME = 'Fecha_Respuesta')) AS modulos,
+      (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE (LOWER(TABLE_NAME) = 'rol' AND COLUMN_NAME = 'Rol_Base')
+           OR (LOWER(TABLE_NAME) = 'juego' AND COLUMN_NAME = 'Por_Default')) AS torneos,
+      (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE (LOWER(TABLE_NAME) = 'torneo' AND COLUMN_NAME IN ('Formato', 'Calendario'))
+           OR (LOWER(TABLE_NAME) = 'juego' AND COLUMN_NAME IN ('Fase', 'Llave', 'Penales_Local', 'Penales_Visitante'))) AS calendario,
+      (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE LOWER(TABLE_NAME) = 'torneo' AND COLUMN_NAME = 'Plan_Calendario') AS [plan]`);
   if (!Number(r.mfa) || !Number(r.bitacora)) throw new Error('Falta ejecutar el script sql/02_seguridad_y_bitacora.sql en SQL Server.');
   if (!Number(r.reservas)) throw new Error('Falta ejecutar el script sql/03_canchas_y_reservas.sql en SQL Server.');
   if (!Number(r.integridad) || !Number(r.cadena)) throw new Error('Falta ejecutar el script sql/04_integridad_y_monitoreo.sql en SQL Server.');
   if (Number(r.limpieza) < 3 || Number(r.modulos) < 3) {
     throw new Error('Falta ejecutar el script sql/05_modulos_deportivos.sql en SQL Server (Equipos, Árbitros, Pagos, Limpieza y Reportes).');
   }
+  if (Number(r.torneos) < 2) throw new Error('Falta ejecutar el script sql/06_torneos_y_roles.sql en SQL Server (Torneos, roles principales y resultados).');
+  if (Number(r.calendario) < 6) throw new Error('Falta ejecutar el script sql/07_calendario_y_eliminatorias.sql en SQL Server (sorteo de calendario, liguilla y eliminación directa).');
+  if (!Number(r.plan)) throw new Error('Falta ejecutar el script sql/08_plan_del_calendario.sql en SQL Server (formato y horario del sorteo al crear el torneo).');
 }
 
 if (process.env.VERCEL) {

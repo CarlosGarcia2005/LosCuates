@@ -44,7 +44,7 @@ const SELECT_PAGO = `
          COALESCE(u.Nombre + ' ' + u.Apellido_Paterno, ui.Nombre + ' ' + ui.Apellido_Paterno) AS cliente,
          COALESCE(u.Correo, ui.Correo) AS correo,
          COALESCE(q.Equipo, qi.Equipo) AS equipo,
-         jg.idJuego, jg.Jornada AS jornada, COALESCE(t.Torneo, ti.Torneo) AS torneo,
+         jg.idJuego, jg.Jornada AS jornada, jg.Fase AS fase, COALESCE(t.Torneo, ti.Torneo) AS torneo,
          CASE WHEN jg.idJuego IS NOT NULL THEN 'Partido de torneo'
               WHEN r.idReserva IS NOT NULL THEN 'Reserva'
               WHEN it.idTorneo IS NOT NULL THEN 'Inscripción a torneo'
@@ -146,7 +146,32 @@ async function validarPago(cx, idPago) {
     await consulta('UPDATE Reserva SET idEstado_Reserva = @id WHERE idReserva = @idReserva',
       { id: estados.Confirmada, idReserva: p.idReserva }, cx);
   }
+  // Si es el pago de una inscripción a torneo, la inscripción queda pagada
+  await consulta("UPDATE Inscripcion_Torneo SET Estado_Inscripcion = 'Pagada' WHERE idPago = @idPago", { idPago }, cx);
   return { anterior: p.estadoPago };
+}
+
+/**
+ * Registra el pago de la inscripción de un equipo a un torneo.
+ * Efectivo → inscripción Pagada. Transferencia/tarjeta → queda por validar.
+ */
+async function pagarInscripcion(cx, idTorneo, idEquipo, { monto, idMetodoPago, referencia = null }) {
+  const [i] = await consulta(`
+    SELECT i.idPago, t.Torneo AS torneo, t.Costo AS costo, t.Estado_Torneo AS estadoTorneo, q.Equipo AS equipo
+      FROM Inscripcion_Torneo i WITH (UPDLOCK, ROWLOCK)
+      JOIN Torneo t ON t.idTorneo = i.idTorneo
+      JOIN Equipo q ON q.idEquipo = i.idEquipo
+     WHERE i.idTorneo = @idTorneo AND i.idEquipo = @idEquipo`, { idTorneo, idEquipo }, cx);
+  if (!i) throw errorValidacion({ idEquipo: 'Ese equipo no está inscrito en el torneo.' });
+  if (i.idPago) throw new ErrorApp(409, `La inscripción de ${i.equipo} ya tiene un pago registrado.`);
+  if (i.estadoTorneo === 'Cancelado') throw new ErrorApp(409, `${i.torneo} está cancelado; ya no se cobran inscripciones.`);
+  if (Number(i.costo) === 0) throw new ErrorApp(409, `${i.torneo} no tiene costo de inscripción.`);
+  const pago = await insertarPago(cx, { monto, idMetodoPago, referencia });
+  await consulta(`UPDATE Inscripcion_Torneo SET idPago = @idPago, Estado_Inscripcion = @estado
+                   WHERE idTorneo = @idTorneo AND idEquipo = @idEquipo`, {
+    idPago: pago.idPago, estado: pago.estadoPago === 'Pagado' ? 'Pagada' : 'Pendiente', idTorneo, idEquipo
+  }, cx);
+  return { ...pago, torneo: i.torneo, equipo: i.equipo, costo: Number(i.costo) };
 }
 
 /** Marca un pago Pendiente como "Con discrepancia" (comprobante o monto no coinciden). */
@@ -214,5 +239,5 @@ async function enviarComprobante(res, next, archivo, nombreDescarga) {
 module.exports = {
   ESTADOS_PAGO, SQL_INGRESO, SELECT_PAGO, TIPOS, NOMBRE_ARCHIVO,
   esEfectivo, dinero, normalizarPago, pagoPorId, idsEstados, metodoPorId, insertarPago,
-  pagarReserva, validarPago, marcarDiscrepancia, tipoReal, guardarComprobante, enviarComprobante
+  pagarReserva, pagarInscripcion, validarPago, marcarDiscrepancia, tipoReal, guardarComprobante, enviarComprobante
 };

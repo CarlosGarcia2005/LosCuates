@@ -53,7 +53,7 @@
         h('div', null, h('small', null, `${F.larga(x.fecha)} · ${x.inicio}–${x.fin}`), h('h3', null, `${x.local} vs ${x.visitante}`)),
         h('span', { class: `estado-pastilla ${CLASE[x.estado]}` }, x.estado)),
       h('dl', null,
-        h('div', null, h('dt', null, 'Torneo'), h('dd', null, `${x.torneo} · J${x.jornada}`)),
+        h('div', null, h('dt', null, 'Torneo'), h('dd', null, `${x.torneo} · ${x.fase && x.fase !== 'Regular' ? x.fase : `J${x.jornada}`}`)),
         h('div', null, h('dt', null, 'Cancha'), h('dd', null, h('span', { class: `celda-con-punto ${colorCancha(x.cancha)}` }, h('span', { class: 'anillo' }), h('span', { class: 'texto-normal' }, x.cancha)))),
         h('div', null, h('dt', null, 'Modalidad'), h('dd', null, x.superficie)),
         h('div', null, h('dt', null, 'Tu puesto'), h('dd', null, x.puestoNombre))),

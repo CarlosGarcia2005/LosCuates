@@ -85,11 +85,11 @@ router.get('/', asincrono(async (req, res) => {
      WHERE Fecha >= DATEADD(DAY, -@dias, GETDATE()) AND Accion IN (@acciones)
      GROUP BY Accion;
     SELECT
-      (SELECT COUNT(*) FROM Usuario) AS usuarios,
-      (SELECT COUNT(*) FROM Usuario WHERE Contrasena NOT LIKE 'scrypt$%') AS hashesHeredados,
-      (SELECT COUNT(*) FROM Usuario WHERE MFA_Activo = 0) AS sinMfa,
+      (SELECT COUNT(*) FROM Usuario WHERE Estado <> 'Eliminado') AS usuarios,
+      (SELECT COUNT(*) FROM Usuario WHERE Estado <> 'Eliminado' AND Contrasena NOT LIKE 'scrypt$%') AS hashesHeredados,
+      (SELECT COUNT(*) FROM Usuario WHERE Estado <> 'Eliminado' AND MFA_Activo = 0) AS sinMfa,
       (SELECT COUNT(*) FROM Usuario WHERE MFA_Secreto IS NOT NULL AND MFA_Secreto NOT LIKE 'v1%') AS secretosSinCifrar,
-      (SELECT COUNT(*) FROM Usuario WHERE Bloqueado_Hasta > GETDATE()) AS bloqueados;
+      (SELECT COUNT(*) FROM Usuario WHERE Estado <> 'Eliminado' AND Bloqueado_Hasta > GETDATE()) AS bloqueados;
     SELECT TOP (25) idBitacora, Fecha, Correo_Usuario, Rol_Usuario, Accion, Descripcion, IP
       FROM Bitacora WHERE Accion IN (@recientes)
      ORDER BY idBitacora DESC;`, { dias, acciones: TODAS, recientes: RECIENTES });

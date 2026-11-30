@@ -9,6 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/app.css">
   <link rel="stylesheet" href="/css/modulos.css">
+  <link rel="stylesheet" href="/css/torneos.css">
 </head>
 <body>
 <div class="app">
@@ -39,6 +40,10 @@
       <a href="#canchas" data-seccion="canchas">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="1.5"/><line x1="12" y1="5" x2="12" y2="19"/><circle cx="12" cy="12" r="2.6"/><path d="M2.5 9.5h2.5v5H2.5M21.5 9.5H19v5h2.5"/></svg>
         Canchas
+      </a>
+      <a href="#torneos" data-seccion="torneos">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>
+        Torneos
       </a>
       <a href="#equipos" data-seccion="equipos">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 3.5 5.5 5 10l2-.8V21h10V9.2l2 .8 1.5-4.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3z"/></svg>
@@ -238,6 +243,36 @@
 
 
     <!-- ===================== EQUIPOS ===================== -->
+    <!-- ===================== TORNEOS ===================== -->
+    <section id="seccion-torneos" data-seccion="torneos" hidden>
+      <div id="torneosLista">
+        <header class="encabezado">
+          <div><p class="kicker">Competencias</p><h1>Torneos</h1><p>Administra los torneos, sus equipos inscritos, partidos y tabla de posiciones.</p></div>
+          <div class="encabezado__acciones">
+            <button class="boton boton--primario" type="button" id="btnNuevoTorneo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nuevo torneo</button>
+          </div>
+        </header>
+        <div class="indicadores" id="indicadoresTorneos"></div>
+        <article class="tarjeta">
+          <div class="tarjeta__cabeza tarjeta__cabeza--torneos">
+            <div><h2>Listado de torneos</h2><p>Clic en un torneo para ver su detalle</p></div>
+            <div class="tor-filtros">
+              <div class="chips-estado" role="group" aria-label="Filtrar por estado" id="chipsTorneos"></div>
+              <label class="buscador"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="buscarTorneo" type="search" placeholder="Buscar torneo por nombre..." maxlength="50" aria-label="Buscar torneo por nombre"></label>
+            </div>
+          </div>
+          <div class="tabla-contenedor">
+            <table class="tabla-torneos">
+              <thead><tr><th>Nombre del torneo</th><th>Fechas</th><th>Inscripción</th><th class="c">Equipos</th><th>Avance</th><th>Estado</th><th><span class="sr-only">Acciones</span></th></tr></thead>
+              <tbody id="tablaTorneos"></tbody>
+            </table>
+          </div>
+          <div class="paginacion"><span id="infoTorneos"></span><div class="paginas" id="paginasTorneos"></div></div>
+        </article>
+      </div>
+      <div id="torneoDetalle" hidden></div>
+    </section>
+
     <section id="seccion-equipos" data-seccion="equipos" hidden>
       <header class="encabezado">
         <div>
@@ -424,7 +459,7 @@
     <!-- ===================== ROLES ===================== -->
     <section id="seccion-roles" data-seccion="roles" hidden>
       <header class="encabezado">
-        <div><h1>Roles</h1><p>Define los roles y si tienen acceso de administrador o de usuario.</p></div>
+        <div><h1>Roles</h1><p>Define los roles y su nivel de acceso. Los principales no se eliminan; los que agregues, sí.</p></div>
         <div class="encabezado__acciones">
           <button class="boton boton--primario" type="button" id="btnNuevoRol">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -435,7 +470,7 @@
       <article class="tarjeta">
         <div class="tabla-contenedor">
           <table>
-            <thead><tr><th>Rol</th><th>Nivel de acceso</th><th>Usuarios</th><th>Activos</th><th></th></tr></thead>
+            <thead><tr><th>Rol</th><th>Tipo</th><th>Nivel de acceso</th><th>Usuarios</th><th>Activos</th><th></th></tr></thead>
             <tbody id="tablaRoles"></tbody>
           </table>
         </div>
@@ -704,7 +739,14 @@
         <label for="cnNombre">Nombre de la cancha</label>
         <input id="cnNombre" name="nombre" maxlength="20" placeholder="Ej. Cancha Azul" autocomplete="off">
         <small data-error="nombre"></small>
-        <span class="ayuda">Usa un nombre breve y fácil de identificar.</span>
+        <span class="ayuda">Usa un nombre breve. Si incluye un color (Azul, Roja, Lila, Verde…), el ícono toma ese color.</span>
+      </div>
+      <div class="vista-color" aria-live="polite">
+        <span id="cnVistaIcono" class="mosaico cc cc-ninguno" aria-hidden="true"></span>
+        <div>
+          <strong id="cnVistaTitulo">Sin color en el nombre</strong>
+          <small id="cnVistaTexto">El ícono se verá en blanco con sus líneas.</small>
+        </div>
       </div>
       <div class="campo">
         <label for="cnTipo">Tipo de cancha</label>
@@ -843,7 +885,7 @@
       <p class="form-error" hidden></p>
       <p class="paso-titulo"><span>01</span>Partido</p>
       <div class="campo" data-solo-nuevo>
-        <label for="ptTorneo" class="etiqueta-con-accion">Torneo <span class="req">*</span><button class="boton boton--enlace" type="button" id="btnNuevoTorneo">+ Nuevo torneo</button></label>
+        <label for="ptTorneo" class="etiqueta-con-accion"><span>Torneo <span class="req">*</span></span><button class="boton boton--enlace" type="button" id="btnPartidoNuevoTorneo">+ Nuevo torneo</button></label>
         <select id="ptTorneo" name="idTorneo"></select><small data-error="idTorneo"></small>
       </div>
       <div class="reserva-auto" id="ptResumen" hidden></div>
@@ -851,6 +893,7 @@
         <div class="campo"><label for="ptLocal">Equipo local <span class="req">*</span></label><select id="ptLocal" name="idLocal"></select><small data-error="idLocal"></small></div>
         <div class="campo"><label for="ptVisitante">Equipo visitante <span class="req">*</span></label><select id="ptVisitante" name="idVisitante"></select><small data-error="idVisitante"></small></div>
       </div>
+      <p class="ayuda ayuda--equipos" id="ptEquiposAyuda" data-solo-nuevo></p>
       <div class="rejilla-campos">
         <div class="campo"><label for="ptJornada">Jornada <span class="req">*</span></label><input id="ptJornada" name="jornada" type="number" min="1" max="99" inputmode="numeric"><small data-error="jornada"></small></div>
         <div class="campo"><label for="ptCancha">Cancha <span class="req">*</span></label><select id="ptCancha" name="idCancha"></select><small data-error="idCancha"></small></div>
@@ -871,26 +914,258 @@
   </form>
 </dialog>
 
-<!-- ===================== DIÁLOGO: NUEVO TORNEO ===================== -->
-<dialog id="dlgTorneo" class="dialogo--chico" aria-labelledby="dlgTorneoTitulo">
+<!-- ===================== PANEL: AÑADIR / EDITAR TORNEO ===================== -->
+<dialog id="dlgTorneo" class="panel panel--torneo" aria-labelledby="dlgTorneoTitulo">
+  <form id="formTorneo" class="panel__form" novalidate>
+    <header class="panel__cabeza">
+      <div><p class="kicker" id="dlgTorneoKicker">Nuevo registro</p><h2 id="dlgTorneoTitulo">Añadir torneo</h2><p id="dlgTorneoSub">Registra un nuevo torneo del deportivo</p></div>
+      <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+    </header>
+    <div class="panel__cuerpo">
+      <p class="form-error" hidden></p>
+      <div class="nota-info" id="toNota"><span class="nota-info__icono"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg></span><p>Elige aquí el <strong>formato</strong> (Liga o Eliminación directa) y cuándo se juega. Después, dentro del torneo, <strong>Sortear calendario</strong> arma todos los partidos con un clic.</p></div>
+
+      <div class="campo">
+        <label for="toNombre">Nombre del torneo <span class="req">*</span></label>
+        <input id="toNombre" name="nombre" maxlength="50" autocomplete="off" placeholder="Ej. Copa Navideña Futbol 7" aria-describedby="toNombreAviso">
+        <div class="campo__pie"><small data-error="nombre"></small><span class="contador" id="toContador">0/50</span></div>
+        <p class="aviso-nombre" id="toNombreAviso" role="status" aria-live="polite" hidden></p>
+      </div>
+
+      <fieldset class="campo">
+        <legend class="etiqueta-campo">Modalidad <span class="req">*</span></legend>
+        <div class="opciones-modalidad" id="toModalidades"></div>
+        <small data-error="idTipo"></small>
+        <span class="ayuda" id="toModalidadAyuda" hidden>Ya tiene partidos programados: la modalidad ya no se puede cambiar.</span>
+      </fieldset>
+
+      <div class="rejilla-campos">
+        <div class="campo"><label for="toInicio">Fecha de inicio <span class="req">*</span></label><input id="toInicio" name="fechaInicio" type="date" min="2000-01-01" max="2099-12-31"><small data-error="fechaInicio"></small></div>
+        <div class="campo"><label for="toFin">Fecha de fin <span class="req">*</span></label><input id="toFin" name="fechaFin" type="date" min="2000-01-01" max="2099-12-31"><small data-error="fechaFin"></small></div>
+      </div>
+      <p class="duracion" id="toDuracion" hidden></p>
+      <span class="ayuda" id="toFechasAyuda" hidden></span>
+
+      <div class="campo">
+        <label for="toCosto">Costo de inscripción por equipo <span class="req">*</span></label>
+        <div class="campo-dinero"><span>$</span><input id="toCosto" name="costo" inputmode="decimal" maxlength="10" placeholder="0.00" autocomplete="off"><span>MXN</span></div>
+        <small data-error="costo"></small>
+        <span class="ayuda" id="toCostoAyuda">Se cobra a cada equipo al inscribirlo y aparece en Pagos. Escribe 0 si es gratis.</span>
+      </div>
+
+      <div class="campo">
+        <span class="etiqueta-campo">Estado</span>
+        <div class="estado-inicial" id="toEstadoNuevo"><p>Los torneos nuevos se crean como <strong>Abierto</strong>. Al editarlo podrás marcarlo como Finalizado o Cancelado.</p><span class="etiqueta etiqueta--punto etiqueta--verde">Abierto</span></div>
+        <div class="opciones-estado" id="toEstados" hidden>
+          <label class="opcion-tarjeta"><input type="radio" name="estado" value="Abierto"><span class="punto punto--verde"></span><span><strong>Abierto</strong><small>En juego o por jugar</small></span></label>
+          <label class="opcion-tarjeta"><input type="radio" name="estado" value="Finalizado"><span class="punto punto--gris"></span><span><strong>Finalizado</strong><small>Ya hay campeón</small></span></label>
+          <label class="opcion-tarjeta"><input type="radio" name="estado" value="Cancelado"><span class="punto punto--rojo"></span><span><strong>Cancelado</strong><small>Ya no se jugará</small></span></label>
+        </div>
+        <small data-error="estado"></small>
+        <p class="aviso-campo" id="toEstadoAviso" hidden></p>
+      </div>
+
+      <div class="campo">
+        <span class="etiqueta-campo etiqueta-con-accion"><span>Equipos participantes <span class="opcional">(opcional)</span></span><span class="contador" id="toSeleccionados">0 seleccionados</span></span>
+        <div class="lista-check" id="toEquipos" role="group" aria-label="Equipos participantes">
+          <div class="lista-check__buscar"><label class="buscador"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="toBuscarEquipo" type="search" placeholder="Buscar equipo..." maxlength="40" aria-label="Buscar equipo"></label></div>
+          <div id="toListaEquipos"></div>
+        </div>
+        <small data-error="equipos"></small>
+        <span class="ayuda" id="toEquiposAyuda">También puedes inscribirlos después desde Editar torneo.</span>
+      </div>
+
+      <section class="seccion-plan" id="toPlan" aria-labelledby="toPlanTitulo">
+        <p class="subtitulo-dlg subtitulo-dlg--panel" id="toPlanTitulo">Formato y calendario <span class="opcional">(opcional)</span></p>
+        <p class="aviso-campo" id="toPlanBloqueado" hidden></p>
+        <div id="toPlanCampos" class="grupo-campos">
+          <fieldset class="campo">
+            <legend class="etiqueta-campo">Formato del torneo</legend>
+            <div class="opciones-modalidad" id="toFormatos">
+              <label class="opcion-tarjeta"><input type="radio" name="formato" value="Liga"><span class="mosaico mosaico--verde" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 10h18M3 15h18M3 20h18"/></svg></span><span><strong>Liga</strong><small>Todos contra todos por jornadas. Al final, los mejores de la tabla juegan la liguilla.</small></span></label>
+              <label class="opcion-tarjeta"><input type="radio" name="formato" value="Eliminación directa"><span class="mosaico mosaico--azul" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h5v6H3M3 14h5v6H3M8 7h4v10H8M12 12h4M16 9h5v6h-5"/></svg></span><span><strong>Eliminación directa</strong><small>Sorteo de llaves: el que gana avanza y el que pierde queda fuera, hasta la final.</small></span></label>
+            </div>
+            <small data-error="formato"></small>
+            <span class="ayuda" id="toFormatoAyuda">Si eliges uno, aparecen sus opciones. Si no, el torneo se crea sin formato y lo puedes elegir después en Editar torneo.</span>
+            <button type="button" class="boton boton--enlace boton--quitar-formato" id="toQuitarFormato" hidden>Quitar formato (no sortear por ahora)</button>
+          </fieldset>
+
+          <div id="toOpcionesPlan" class="grupo-campos" hidden>
+            <div id="toLiga" class="grupo-campos">
+              <fieldset class="campo">
+                <legend class="etiqueta-campo">Vueltas</legend>
+                <div class="segmentos-campo">
+                  <label><input type="radio" name="idaVuelta" value="false"><span>Solo ida</span></label>
+                  <label><input type="radio" name="idaVuelta" value="true"><span>Ida y vuelta</span></label>
+                </div>
+                <span class="ayuda" id="toVueltasAyuda"></span>
+              </fieldset>
+              <fieldset class="campo">
+                <legend class="etiqueta-campo">Liguilla al terminar la fase regular</legend>
+                <div class="segmentos-campo segmentos-campo--5" id="toClasificados"></div>
+                <small data-error="clasificados"></small>
+                <span class="ayuda" id="toLiguillaAyuda"></span>
+              </fieldset>
+            </div>
+            <p class="aviso-campo" id="toCopa" hidden></p>
+
+            <p class="subtitulo-dlg">¿Cuándo y dónde se juega?</p>
+            <div class="rejilla-campos">
+              <div class="campo"><label for="toDesde">Primer día de juego <span class="req">*</span></label><input id="toDesde" name="desde" type="date" min="2000-01-01" max="2099-12-31"><small data-error="desde"></small></div>
+              <div class="campo"><label for="toDuracionPartido">Cada partido dura <span class="req">*</span></label><select id="toDuracionPartido" name="duracion"></select><small data-error="duracion"></small></div>
+            </div>
+            <fieldset class="campo">
+              <legend class="etiqueta-campo">Días de juego <span class="req">*</span></legend>
+              <div class="dias-semana" id="toDias"></div>
+              <small data-error="dias"></small>
+              <span class="ayuda">Cada jornada (o ronda) se juega en un día; si no cabe, sigue el siguiente día de juego.</span>
+            </fieldset>
+            <div class="rejilla-campos">
+              <div class="campo"><label for="toHoraInicio">Desde las <span class="req">*</span></label><select id="toHoraInicio" name="horaInicio"></select><small data-error="horaInicio"></small></div>
+              <div class="campo"><label for="toHoraFin">Hasta las <span class="req">*</span></label><select id="toHoraFin" name="horaFin"></select><small data-error="horaFin"></small></div>
+            </div>
+            <fieldset class="campo">
+              <legend class="etiqueta-campo">Canchas <span class="req">*</span></legend>
+              <div class="lista-canchas" id="toCanchas"></div>
+              <small data-error="canchas"></small>
+            </fieldset>
+            <label class="check-linea"><input type="checkbox" id="toAlargar" name="alargar">Si no alcanza el tiempo, alargar la fecha de fin del torneo</label>
+            <small data-error="alargar" class="error-suelto"></small>
+            <label class="check-linea"><input type="checkbox" id="toArbitros" name="arbitros">Asignar árbitros libres automáticamente (repartidos parejo; ellos confirman)</label>
+
+            <div class="resumen-sorteo" id="toResumenPlan" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="campo">
+        <span class="etiqueta-campo">Sistema de puntos de la tabla</span>
+        <div class="puntos-info"><div><strong>3</strong><small>Victoria</small></div><div><strong>1</strong><small>Empate</small></div><div><strong>0</strong><small>Derrota</small></div></div>
+        <span class="ayuda">Desempate: diferencia de goles, luego goles a favor.</span>
+      </div>
+    </div>
+    <footer class="panel__pie">
+      <button class="boton boton--secundario" type="button" data-cerrar>Cancelar</button>
+      <button class="boton boton--primario" type="submit" id="btnGuardarTorneo">Añadir torneo</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ===================== HORARIO DE PARTIDOS (PDF / JPG) ===================== -->
+<dialog id="dlgHorario" class="dialogo--horario" aria-labelledby="dlgHorarioTitulo">
   <div class="dialogo__cabeza">
-    <div><h2 id="dlgTorneoTitulo">Nuevo torneo</h2><p>Los partidos del torneo se juegan en canchas de su modalidad.</p></div>
+    <div><h2 id="dlgHorarioTitulo">Horario de partidos</h2><p id="dlgHorarioSub"></p></div>
     <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
   </div>
-  <div class="dialogo__cuerpo">
-    <form id="formTorneo" class="formulario" novalidate>
-      <p class="form-error" hidden></p>
-      <div class="campo campo--completo"><label for="toNombre">Nombre del torneo</label><input id="toNombre" name="nombre" maxlength="50" autocomplete="off" placeholder="Ej. Liga Dominical"><small data-error="nombre"></small></div>
-      <div class="campo campo--completo"><label for="toTipo">Modalidad</label><select id="toTipo" name="idTipo"></select><small data-error="idTipo"></small></div>
-      <div class="campo"><label for="toInicio">Inicio</label><input id="toInicio" name="fechaInicio" type="date"><small data-error="fechaInicio"></small></div>
-      <div class="campo"><label for="toFin">Fin</label><input id="toFin" name="fechaFin" type="date"><small data-error="fechaFin"></small></div>
-      <div class="campo campo--completo"><label for="toCosto">Costo de inscripción <span class="opcional">(opcional)</span></label><div class="campo-dinero"><span>$</span><input id="toCosto" name="costo" inputmode="decimal" maxlength="9" placeholder="0.00" autocomplete="off"><span>MXN</span></div><small data-error="costo"></small></div>
-      <div class="form-acciones">
-        <button class="boton boton--secundario" type="button" data-cerrar>Cancelar</button>
-        <button class="boton boton--primario" type="submit">Crear torneo</button>
-      </div>
-    </form>
+  <div class="horario-barra">
+    <div class="segmentos-jornada" role="group" aria-label="Qué partidos incluir" id="hoAlcance">
+      <button type="button" data-alcance="todos" aria-pressed="true">Todo el torneo</button>
+      <button type="button" data-alcance="proximos" aria-pressed="false">De hoy en adelante</button>
+    </div>
+    <label class="check-linea"><input type="checkbox" id="hoArbitros" checked>Mostrar árbitro</label>
+    <div class="horario-paginas" id="hoPaginas" hidden>
+      <button class="boton boton--secundario boton--chico" type="button" id="hoAnterior" aria-label="Hoja anterior"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+      <span id="hoPagina" aria-live="polite">Hoja 1 de 1</span>
+      <button class="boton boton--secundario boton--chico" type="button" id="hoSiguiente" aria-label="Hoja siguiente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    </div>
   </div>
+  <div class="horario-lienzo">
+    <canvas id="hoLienzo" width="2200" height="1700" role="img" aria-label="Horario de partidos"></canvas>
+    <p class="vacio" id="hoVacio" hidden>No hay partidos por jugar de hoy en adelante.</p>
+  </div>
+  <div class="dialogo__pie">
+    <span class="texto-tenue texto-chico horario-resumen" id="hoResumen"></span>
+    <button class="boton boton--secundario" type="button" id="hoJpg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg><span id="hoJpgTexto">Descargar JPG</span></button>
+    <button class="boton boton--primario" type="button" id="hoPdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 12v6M9 15l3 3 3-3"/></svg><span id="hoPdfTexto">Descargar PDF</span></button>
+  </div>
+</dialog>
+
+<!-- ===================== PANEL: PROGRAMAR LA SIGUIENTE RONDA (si no cupo sola) ===================== -->
+<dialog id="dlgSorteo" class="panel panel--torneo" aria-labelledby="dlgSorteoTitulo">
+  <form id="formSorteo" class="panel__form" novalidate>
+    <header class="panel__cabeza">
+      <div><p class="kicker" id="dlgSorteoKicker">Siguiente ronda</p><h2 id="dlgSorteoTitulo">Programar ronda</h2><p id="dlgSorteoSub"></p></div>
+      <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+    </header>
+    <div class="panel__cuerpo">
+      <p class="form-error" hidden></p>
+      <div id="soCruces" hidden></div>
+
+      <p class="subtitulo-dlg subtitulo-dlg--panel">¿Cuándo y dónde se juega?</p>
+      <div class="rejilla-campos">
+        <div class="campo"><label for="soDesde">Primer día de juego <span class="req">*</span></label><input id="soDesde" name="desde" type="date" min="2000-01-01" max="2099-12-31"><small data-error="desde"></small></div>
+        <div class="campo"><label for="soDuracion">Cada partido dura <span class="req">*</span></label><select id="soDuracion" name="duracion"></select><small data-error="duracion"></small></div>
+      </div>
+      <fieldset class="campo">
+        <legend class="etiqueta-campo">Días de juego <span class="req">*</span></legend>
+        <div class="dias-semana" id="soDias"></div>
+        <small data-error="dias"></small>
+        <span class="ayuda">La ronda se juega en un día; si no cabe, sigue el siguiente día de juego.</span>
+      </fieldset>
+      <div class="rejilla-campos">
+        <div class="campo"><label for="soHoraInicio">Desde las <span class="req">*</span></label><select id="soHoraInicio" name="horaInicio"></select><small data-error="horaInicio"></small></div>
+        <div class="campo"><label for="soHoraFin">Hasta las <span class="req">*</span></label><select id="soHoraFin" name="horaFin"></select><small data-error="horaFin"></small></div>
+      </div>
+      <fieldset class="campo">
+        <legend class="etiqueta-campo">Canchas <span class="req">*</span></legend>
+        <div class="lista-canchas" id="soCanchas"></div>
+        <small data-error="canchas"></small>
+      </fieldset>
+      <label class="check-linea"><input type="checkbox" id="soAlargar" name="alargar">Si no alcanza el tiempo, alargar la fecha de fin del torneo</label>
+      <small data-error="alargar" class="error-suelto"></small>
+      <label class="check-linea"><input type="checkbox" id="soArbitros" name="arbitros">Asignar árbitros libres automáticamente (repartidos parejo; ellos confirman)</label>
+
+      <div class="resumen-sorteo" id="soResumen" aria-live="polite"></div>
+    </div>
+    <footer class="panel__pie">
+      <button class="boton boton--secundario" type="button" data-cerrar>Cancelar</button>
+      <button class="boton boton--primario" type="submit" id="btnSortear">Programar ronda</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ===================== DIÁLOGO: REGISTRAR / EDITAR RESULTADO ===================== -->
+<dialog id="dlgResultado" class="dialogo--resultado" aria-labelledby="dlgResultadoTitulo">
+  <form id="formResultado" novalidate>
+    <div class="dialogo__cabeza">
+      <div><h2 id="dlgResultadoTitulo">Registrar resultado</h2><p id="dlgResultadoSub"></p></div>
+      <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+    </div>
+    <div class="dialogo__cuerpo">
+      <p class="form-error" hidden></p>
+      <div class="marcador-captura" id="rsMarcador"></div>
+      <div class="resultado-previo" id="rsPrevio" aria-live="polite"></div>
+      <div class="penales" id="rsPenales" hidden>
+        <p class="subtitulo-dlg">Tanda de penales</p>
+        <div class="penales__fila">
+          <label class="penales__lado"><span id="rsPenLocal">Local</span><input name="penalesLocal" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="0"></label>
+          <span class="penales__guion" aria-hidden="true">–</span>
+          <label class="penales__lado"><span id="rsPenVisitante">Visitante</span><input name="penalesVisitante" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="0"></label>
+        </div>
+        <small data-error="penalesLocal"></small><small data-error="penalesVisitante"></small>
+      </div>
+      <label class="check-linea"><input type="checkbox" id="rsDefault">Un equipo no se presentó (gana el otro por default)</label>
+      <div class="opciones-default" id="rsQuien" hidden>
+        <span>¿Quién no se presentó?</span>
+        <label class="opcion-chica"><input type="radio" name="noSePresento" value="local"><span id="rsQuienLocal">Local</span></label>
+        <label class="opcion-chica"><input type="radio" name="noSePresento" value="visitante"><span id="rsQuienVisitante">Visitante</span></label>
+        <small data-error="noSePresento"></small>
+      </div>
+      <div id="rsTablaBloque">
+        <p class="subtitulo-dlg">Así quedará la clasificación</p>
+        <div class="mini-tabla"><table>
+          <thead><tr><th class="c">#</th><th>Equipo</th><th class="c">PJ</th><th class="c">DG</th><th class="c">Pts</th><th class="c">Cambio</th></tr></thead>
+          <tbody id="rsTabla"></tbody>
+        </table></div>
+      </div>
+      <div class="nota-guardar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8.5 8 9 4.5-.5 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/></svg><span id="rsNota">Al guardar, el partido pasa a <strong>Finalizado</strong> y la tabla, los goles y el líder se recalculan automáticamente. Si te equivocas, usa <strong>Editar resultado</strong> en el partido; cada cambio queda en la Bitácora.</span></div>
+    </div>
+    <footer class="dialogo__pie">
+      <button class="boton boton--enlace boton--enlace-rojo" type="button" id="btnQuitarResultado" hidden>Quitar resultado</button>
+      <button class="boton boton--secundario" type="button" data-cerrar>Cancelar</button>
+      <button class="boton boton--primario" type="submit" id="btnGuardarResultado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Guardar resultado</button>
+    </footer>
+  </form>
 </dialog>
 
 <!-- ===================== DIÁLOGO: ELIMINAR PARTIDO / ÁRBITROS ===================== -->
@@ -959,9 +1234,23 @@
     </header>
     <div class="panel__cuerpo">
       <p class="form-error" hidden></p>
-      <div class="campo"><label for="pgTorneo">Torneo</label><select id="pgTorneo" name="idTorneo"></select><small data-error="idTorneo"></small></div>
-      <div class="campo"><label for="pgJuego">Juego</label><select id="pgJuego" name="idJuego" disabled></select><small data-error="idJuego"></small></div>
-      <div class="reserva-auto" id="pgReserva" hidden></div>
+      <fieldset class="campo">
+        <legend class="etiqueta-campo">¿Qué se paga?</legend>
+        <div class="segmentos" id="pgConceptos">
+          <label class="segmento"><input type="radio" name="concepto" value="partido" checked><span>Partido de torneo</span></label>
+          <label class="segmento"><input type="radio" name="concepto" value="inscripcion"><span>Inscripción a torneo</span></label>
+        </div>
+      </fieldset>
+      <div class="grupo-concepto" data-concepto="partido">
+        <div class="campo"><label for="pgTorneo">Torneo</label><select id="pgTorneo" name="idTorneo"></select><small data-error="idTorneo"></small></div>
+        <div class="campo"><label for="pgJuego">Juego</label><select id="pgJuego" name="idJuego" disabled></select><small data-error="idJuego"></small></div>
+        <div class="reserva-auto" id="pgReserva" hidden></div>
+      </div>
+      <div class="grupo-concepto" data-concepto="inscripcion" hidden>
+        <div class="campo"><label for="pgTorneoInsc">Torneo</label><select id="pgTorneoInsc" name="idTorneoInscripcion"></select><small data-error="idTorneoInscripcion"></small></div>
+        <div class="campo"><label for="pgEquipo">Equipo inscrito</label><select id="pgEquipo" name="idEquipo" disabled></select><small data-error="idEquipo"></small></div>
+        <div class="reserva-auto" id="pgInscripcion" hidden></div>
+      </div>
       <div class="rejilla-campos">
         <div class="campo"><label for="pgMonto">Monto ($)</label><input id="pgMonto" name="monto" inputmode="decimal" maxlength="9" placeholder="0.00" autocomplete="off"><small data-error="monto"></small></div>
         <div class="campo"><label for="pgMetodo">Método de pago</label><select id="pgMetodo" name="idMetodoPago"></select><small data-error="idMetodoPago"></small></div>
@@ -1126,16 +1415,18 @@
 </dialog>
 
 <dialog id="dlgConfirmar" class="dialogo--chico" aria-labelledby="dlgConfirmarTitulo">
-  <div class="dialogo__cabeza"><div><h2 id="dlgConfirmarTitulo">¿Confirmar?</h2><p id="dlgConfirmarTexto"></p></div></div>
+  <div class="dialogo__cabeza"><div><h2 id="dlgConfirmarTitulo">¿Confirmar?</h2><p id="dlgConfirmarTexto"></p><ul id="dlgConfirmarLista" class="lista-motivos" hidden></ul></div></div>
   <div class="dialogo__cuerpo">
     <div class="form-acciones">
-      <button class="boton boton--secundario" type="button" data-cerrar>Cancelar</button>
+      <button class="boton boton--secundario" type="button" id="btnConfirmarCancelar" data-cerrar>Cancelar</button>
       <button class="boton boton--peligro" type="button" id="btnConfirmar">Confirmar</button>
     </div>
   </div>
 </dialog>
 
 <script src="/js/validacion.js"></script>
+<script src="/js/clasificacion.js"></script>
+<script src="/js/calendario.js"></script>
 <script src="/js/comun.js"></script>
 <script src="/js/admin.js"></script>
 <script src="/js/canchas.js"></script>
@@ -1147,5 +1438,7 @@
 <script src="/js/pagos.js"></script>
 <script src="/js/limpieza.js"></script>
 <script src="/js/reportes.js"></script>
+<script src="/js/torneos.js"></script>
+<script src="/js/horario.js"></script>
 </body>
 </html>

@@ -34,6 +34,18 @@
     HASH_ACTUALIZADO: ['Hash actualizado', ''],
     ROL_CREADO: ['Rol creado', 'verde'],
     ROL_EDITADO: ['Rol editado', 'azul'],
+    ROL_ELIMINADO: ['Rol eliminado', 'rojo'],
+    TORNEO_CREADO: ['Torneo creado', 'verde'],
+    TORNEO_EDITADO: ['Torneo editado', 'azul'],
+    TORNEO_ELIMINADO: ['Torneo eliminado', 'rojo'],
+    RESULTADO_REGISTRADO: ['Resultado registrado', 'verde'],
+    RESULTADO_EDITADO: ['Resultado corregido', 'azul'],
+    RESULTADO_ELIMINADO: ['Resultado quitado', 'ambar'],
+    CALENDARIO_GENERADO: ['Calendario sorteado', 'verde'],
+    CALENDARIO_DESHECHO: ['Sorteo deshecho', 'ambar'],
+    RONDA_PROGRAMADA: ['Ronda programada', 'verde'],
+    HORARIO_EXPORTADO: ['Horario exportado', 'azul'],
+    USUARIO_ELIMINADO: ['Usuario eliminado', 'rojo'],
     PERFIL_EDITADO: ['Perfil editado', 'azul'],
     BITACORA_EXPORTADA: ['Bitácora exportada', ''],
     ERROR_SERVIDOR: ['Error del servidor', 'rojo'],
@@ -76,7 +88,6 @@
     EQUIPO_CREADO: ['Equipo registrado', 'verde'],
     EQUIPO_EDITADO: ['Equipo editado', 'azul'],
     EQUIPO_ELIMINADO: ['Equipo eliminado', 'rojo'],
-    TORNEO_CREADO: ['Torneo creado', 'verde'],
     PARTIDO_PROGRAMADO: ['Partido programado', 'verde'],
     PARTIDO_EDITADO: ['Partido editado', 'azul'],
     PARTIDO_ELIMINADO: ['Partido eliminado', 'rojo'],
@@ -116,6 +127,17 @@
     return svg;
   };
 
+  const icono = (d) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) svg.setAttribute(k, v);
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', d);
+    svg.append(p);
+    return svg;
+  };
+  const ICONO_BORRAR = () => icono('M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3');
+  const ICONO_CANDADO = () => icono('M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3');
+
   /* -------------------------------------------------------------- */
   /*  Diálogos                                                       */
   /* -------------------------------------------------------------- */
@@ -125,13 +147,21 @@
     });
   });
 
-  function confirmar(titulo, texto, textoBoton = 'Confirmar') {
+  /**
+   * Pide confirmación. Opciones: lista (viñetas con detalles) y soloAviso
+   * (solo informa: un botón "Entendido" y resuelve en false).
+   */
+  function confirmar(titulo, texto, textoBoton = 'Confirmar', { lista = [], soloAviso = false } = {}) {
     return new Promise((resolver) => {
       const dlg = $('dlgConfirmar');
       $('dlgConfirmarTitulo').textContent = titulo;
       $('dlgConfirmarTexto').textContent = texto;
+      $('dlgConfirmarLista').replaceChildren(...lista.map((t) => h('li', null, t)));
+      $('dlgConfirmarLista').hidden = !lista.length;
       const btn = $('btnConfirmar');
       btn.textContent = textoBoton;
+      btn.hidden = soloAviso;
+      $('btnConfirmarCancelar').textContent = soloAviso ? 'Entendido' : 'Cancelar';
       const alAceptar = () => { dlg.close('si'); };
       btn.addEventListener('click', alAceptar, { once: true });
       dlg.addEventListener('close', () => {
@@ -155,26 +185,31 @@
   /* -------------------------------------------------------------- */
   const CARGAR = { dashboard: cargarDashboard, usuarios: cargarUsuarios, roles: cargarRoles, bitacora: cargarBitacora };
   const TITULOS = { dashboard: 'Dashboard', usuarios: 'Usuarios', roles: 'Roles', bitacora: 'Bitácora' };
+  const CON_RUTA = new Set();
 
   // Otras secciones (canchas.js, reservas.js) se registran aquí y reutilizan las utilidades del panel
   window.Panel = {
-    registrar(nombre, titulo, cargar) { CARGAR[nombre] = cargar; TITULOS[nombre] = titulo; },
+    /** conRuta: la sección recibe lo que sigue a "#nombre/" (por ejemplo #torneos/7 → "7"). */
+    registrar(nombre, titulo, cargar, { conRuta = false } = {}) { CARGAR[nombre] = cargar; TITULOS[nombre] = titulo; if (conRuta) CON_RUTA.add(nombre); },
     confirmar, llenarSelect, fila, celda, filaVacia, ICONO_EDITAR, etiquetaAccion,
     verDetalleBitacora: (id) => verDetalle(id),
     /** Nombre corto y color de una acción de la bitácora (lo usa Reportes) */
     nombreAccion: (codigo) => ACCIONES[codigo] || [String(codigo || '').replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()), '']
   };
 
+  let seccionActual = null;
   function mostrarSeccion() {
-    const nombre = (location.hash || '#dashboard').slice(1);
+    const [nombre, ...resto] = (location.hash || '#dashboard').slice(1).split('/');
     const seccion = CARGAR[nombre] ? nombre : 'dashboard';
+    if (seccion !== seccionActual) { seccionActual = seccion; window.scrollTo(0, 0); }
     document.querySelectorAll('main section[data-seccion]').forEach((s) => { s.hidden = s.dataset.seccion !== seccion; });
     document.querySelectorAll('.menu a[data-seccion]').forEach((a) => {
       if (a.dataset.seccion === seccion) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
     document.title = `${TITULOS[seccion]} | Rancho Seco`;
-    CARGAR[seccion]();
+    if (CON_RUTA.has(seccion)) CARGAR[seccion](resto.join('/'));
+    else CARGAR[seccion]();
   }
 
   /* -------------------------------------------------------------- */
@@ -198,7 +233,7 @@
       indicador('Cuentas con MFA', numero(i.usuariosMfa), `${pctMfa}% de los usuarios`),
       indicador('Reservas de hoy', numero(i.reservasHoy), `${numero(i.reservasPendientes)} pendientes · ${numero(i.reservasTotal)} en total`),
       indicador('Ingresos del mes', dinero(i.ingresosMes), `Histórico: ${dinero(i.ingresosTotal)}`),
-      indicador('Torneos abiertos', numero(i.torneosAbiertos), `${numero(i.equipos)} equipos registrados`),
+      indicador('Torneos en curso', numero(i.torneosEnCurso), `${numero(i.torneosProximos)} próximo(s) · ${numero(i.equipos)} equipos registrados`),
       indicador('Canchas disponibles', `${numero(i.canchasDisponibles)} / ${numero(i.canchasTotal)}`, 'El resto en mantenimiento u ocupadas'),
       indicador('Inicios de sesión (24 h)', numero(i.loginsExitosos24h), `${numero(i.movimientos24h)} movimientos en la bitácora`),
       indicador('Intentos fallidos (24 h)', numero(i.loginsFallidos24h), `${numero(i.usuariosBloqueados)} cuenta(s) bloqueada(s) ahora`, i.loginsFallidos24h > 0)
@@ -269,9 +304,41 @@
         celda(fechaHora(u.Ultimo_Acceso), 'texto-tenue'),
         celda(h('div', { class: 'celda-acciones' },
           h('button', { class: 'boton boton--icono', type: 'button', title: `Editar a ${nombre}`, 'aria-label': `Editar a ${nombre}`,
-            onclick: () => abrirUsuario(u.idUsuario) }, ICONO_EDITAR())))
+            onclick: () => abrirUsuario(u.idUsuario) }, ICONO_EDITAR()),
+          h('button', {
+            class: 'boton boton--icono boton--icono-rojo', type: 'button', disabled: esYo || null,
+            title: esYo ? 'No puedes eliminar tu propia cuenta' : `Eliminar a ${nombre}`, 'aria-label': `Eliminar a ${nombre}`,
+            onclick: () => eliminarUsuario(u, nombre)
+          }, ICONO_BORRAR())))
       );
     }) : [filaVacia(7, 'No hay usuarios con esos filtros.')]));
+  }
+
+  /** Eliminar: primero se revisa qué lo impide y si se borra por completo o se da de baja. */
+  async function eliminarUsuario(u, nombre) {
+    const r = await api('GET', `/api/admin/usuarios/${u.idUsuario}/eliminacion`);
+    if (!r.ok) return aviso(r.datos.mensaje, 'error');
+    const d = r.datos;
+    if (!d.puede) {
+      return confirmar(`No se puede eliminar a ${nombre}`, 'Primero resuelve lo siguiente:', '', { lista: d.bloqueos, soloAviso: true });
+    }
+    const ok = d.definitiva
+      ? await confirmar(`¿Eliminar a ${nombre}?`,
+        `No tiene historial en el sistema, así que su cuenta (${u.Correo}) se borrará por completo. Esta acción no se puede deshacer.`,
+        'Eliminar usuario')
+      : await confirmar(`¿Eliminar a ${nombre}?`,
+        'Tiene historial que se debe conservar, así que su cuenta se dará de baja:', 'Eliminar usuario', {
+          lista: [
+            'Ya no podrá iniciar sesión y se cerrarán sus sesiones abiertas.',
+            'Desaparece de Usuarios y de las listas para elegir personas.',
+            `Su correo (${u.Correo}) queda libre para registrarlo de nuevo.`,
+            `Se conserva su historial: ${d.historial.join(', ')}.`
+          ]
+        });
+    if (!ok) return;
+    const x = await api('DELETE', `/api/admin/usuarios/${u.idUsuario}`);
+    aviso(x.datos.mensaje, x.ok ? 'exito' : 'error');
+    if (x.ok) cargarUsuarios();
   }
 
   let esperaBusqueda;
@@ -406,13 +473,37 @@
     if (!r.ok) return aviso(r.datos.mensaje, 'error');
     $('tablaRoles').replaceChildren(...r.datos.roles.map((x) => fila(
       celda(h('strong', null, x.Rol)),
+      celda(x.principal
+        ? h('span', { class: 'etiqueta etiqueta--candado', title: 'Rol principal del sistema: no se puede eliminar' }, ICONO_CANDADO(), 'Principal')
+        : h('span', { class: 'etiqueta etiqueta--azul', title: 'Rol agregado: se puede eliminar si ningún usuario lo tiene' }, 'Agregado')),
       celda(h('span', { class: `etiqueta ${x.Nivel_Acceso === 'Administrador' ? 'etiqueta--oscuro' : ''}` }, x.Nivel_Acceso)),
       celda(numero(x.usuarios)),
       celda(numero(x.activos || 0)),
       celda(h('div', { class: 'celda-acciones' },
         h('button', { class: 'boton boton--icono', type: 'button', title: `Editar rol ${x.Rol}`, 'aria-label': `Editar rol ${x.Rol}`,
-          onclick: () => abrirRol(x) }, ICONO_EDITAR())))
+          onclick: () => abrirRol(x) }, ICONO_EDITAR()),
+        x.principal
+          ? h('button', { class: 'boton boton--icono', type: 'button', disabled: true, title: 'Rol principal: no se puede eliminar',
+            'aria-label': `${x.Rol} es un rol principal y no se puede eliminar` }, ICONO_CANDADO())
+          : h('button', { class: 'boton boton--icono boton--icono-rojo', type: 'button', title: `Eliminar rol ${x.Rol}`,
+            'aria-label': `Eliminar rol ${x.Rol}`, onclick: () => eliminarRol(x) }, ICONO_BORRAR())))
     )));
+  }
+
+  async function eliminarRol(x) {
+    if (x.usuarios > 0) {
+      return confirmar(`No se puede eliminar "${x.Rol}"`,
+        `${x.usuarios === 1 ? 'Lo tiene 1 usuario' : `Lo tienen ${x.usuarios} usuarios`}. Cámbiale${x.usuarios === 1 ? '' : 's'} el rol en Usuarios y vuelve a intentarlo.`,
+        '', { soloAviso: true });
+    }
+    const ok = await confirmar(`¿Eliminar el rol "${x.Rol}"?`,
+      'Ningún usuario lo tiene. Esta acción no se puede deshacer.', 'Eliminar rol', {
+        lista: x.bajas ? [`${x.bajas} usuario(s) dado(s) de baja que lo tenían quedarán registrados como Cliente (ya no pueden iniciar sesión).`] : []
+      });
+    if (!ok) return;
+    const r = await api('DELETE', `/api/admin/roles/${x.idRol}`);
+    aviso(r.datos.mensaje, r.ok ? 'exito' : 'error');
+    if (r.ok) { await cargarCatalogos(); cargarRoles(); }
   }
 
   function abrirRol(rol) {

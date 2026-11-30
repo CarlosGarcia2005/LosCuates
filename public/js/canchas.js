@@ -28,11 +28,24 @@
   const ICONO_ACTIVA = () => icono([['circle', { cx: '12', cy: '12', r: '9' }], ['path', { d: 'm8.5 12 2.5 2.5 4.5-5' }]]);
   const ICONO_PAUSA = () => icono([['circle', { cx: '12', cy: '12', r: '9' }], ['path', { d: 'M10 9v6M14 9v6' }]]);
 
-  const COLORES = ['', 'mosaico--azul', 'mosaico--rojo', 'mosaico--ambar'];
-  const colorDe = (texto) => COLORES[[...texto].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORES.length];
+  /** Clase de color del ícono según el nombre ("Cancha Lila" → lila; sin color → blanco). */
+  const colorDe = (texto) => V.claseColorCancha(texto);
+
+  /** Vista previa del color mientras se escribe el nombre. */
+  function vistaColor() {
+    const nombre = formCancha.elements.nombre.value;
+    const c = V.colorDeCancha(nombre);
+    $('cnVistaIcono').className = `mosaico ${colorDe(nombre)}`;
+    $('cnVistaTitulo').textContent = c ? `Color del ícono: ${c.nombre}` : 'Sin color en el nombre';
+    $('cnVistaTexto').textContent = c
+      ? 'Se tomó del nombre de la cancha.'
+      : 'El ícono se verá en blanco con sus líneas. Escribe un color (azul, roja, lila…) para pintarlo.';
+  }
 
   const formCancha = $('formCancha');
   limpiarAlEscribir(formCancha);
+  $('cnVistaIcono').append(ICONO_CANCHA());
+  formCancha.elements.nombre.addEventListener('input', vistaColor);
   let tipos = [];
   let editando = null;
 
@@ -86,6 +99,7 @@
       const radio = formCancha.querySelector(`input[name="estado"][value="${cancha.estado === 'Inactiva' ? 'Inactiva' : 'Activa'}"]`);
       if (radio) radio.checked = true;
     }
+    vistaColor();
     $('dlgCancha').showModal();
     formCancha.elements.nombre.focus();
   }

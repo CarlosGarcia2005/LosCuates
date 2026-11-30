@@ -84,7 +84,7 @@
       h('td', null, h('div', { class: 'celda-persona' }, h('span', { class: 'avatar avatar--suave' }, iniciales(x.cliente)),
         h('div', null, h('strong', null, x.cliente), h('small', null, x.equipo || x.concepto)))),
       h('td', null, x.folio ? h('span', { class: 'folio', title: x.torneo ? `${x.concepto} · ${x.torneo}` : x.concepto }, `#${x.folio}`)
-        : h('span', { class: 'texto-tenue', title: x.torneo || '' }, x.concepto)),
+        : h('span', { class: 'texto-tenue concepto-pago', title: x.torneo || '' }, x.concepto, x.torneo ? h('small', null, x.torneo) : null)),
       h('td', { class: 'sin-salto' }, x.cancha || '—'),
       h('td', null, metodoChip(x.metodo)),
       h('td', null, h('span', { class: 'monto' }, dinero(x.monto))),
@@ -196,10 +196,14 @@
   /* -------------------------------------------------------------- */
   const formPago = $('formPago');
   limpiarAlEscribir(formPago);
+  let alGuardarPago = null;   // cuando se abre desde Torneos: al guardar se avisa ahí
+  const concepto = () => (formPago.querySelector('input[name="concepto"]:checked') || {}).value || 'partido';
+
   const juegos = () => {
     const t = estado.catalogos.torneos.find((x) => String(x.id) === $('pgTorneo').value);
     return t ? t.juegos : [];
   };
+  const torneoInscripcion = () => estado.catalogos.inscripciones.find((x) => String(x.id) === $('pgTorneoInsc').value) || null;
 
   function mostrarReserva() {
     const j = juegos().find((x) => String(x.idJuego) === $('pgJuego').value);
@@ -211,42 +215,109 @@
       h('small', null, `Paga: ${j.cliente} (${j.local}, equipo local)`)));
   }
 
+  function mostrarInscripcion() {
+    const t = torneoInscripcion();
+    const q = t ? t.equipos.find((x) => String(x.idEquipo) === $('pgEquipo').value) : null;
+    $('pgInscripcion').hidden = !q;
+    if (!q) return;
+    $('pgInscripcion').replaceChildren(icono('usuarios'), h('div', null,
+      h('strong', null, `Inscripción de ${q.equipo}`),
+      h('small', null, `${t.nombre} · costo ${dinero(t.costo)} por equipo`),
+      h('small', null, `Paga: ${q.responsable} (responsable del equipo) · inscrito el ${F.corta(F.iso(new Date(q.fechaInscripcion)))}`)));
+    if (!$('pgMonto').value) $('pgMonto').value = t.costo.toFixed(2);
+  }
+
+  /** Muestra los campos del concepto elegido y deshabilita los del otro (no se envían). */
+  function aplicarConcepto() {
+    const c = concepto();
+    formPago.querySelectorAll('.grupo-concepto').forEach((g) => {
+      g.hidden = g.dataset.concepto !== c;
+      g.querySelectorAll('select').forEach((s) => { s.disabled = g.hidden || s.dataset.vacia === '1'; });
+    });
+    limpiarErrores(formPago);
+  }
+
   $('pgTorneo').addEventListener('change', () => {
     const lista = juegos();
-    $('pgJuego').disabled = !$('pgTorneo').value;
     opciones($('pgJuego'), lista.map((j) => ({
-      valor: j.idJuego, texto: `Jornada ${j.jornada} · ${F.diaCorto(j.fecha)} ${j.inicio} · ${j.local} vs ${j.visitante}`
+      valor: j.idJuego, texto: `${window.Validacion.etiquetaJornada(j.jornada, j.fase)} · ${F.diaCorto(j.fecha)} ${j.inicio} · ${j.local} vs ${j.visitante}`
     })), { vacio: !$('pgTorneo').value ? 'Primero selecciona un torneo' : lista.length ? 'Selecciona el juego' : 'Este torneo no tiene juegos por pagar' });
+    $('pgJuego').dataset.vacia = $('pgTorneo').value ? '0' : '1';
+    $('pgJuego').disabled = concepto() !== 'partido' || !$('pgTorneo').value;
     mostrarReserva();
   });
   $('pgJuego').addEventListener('change', mostrarReserva);
+
+  $('pgTorneoInsc').addEventListener('change', () => {
+    const t = torneoInscripcion();
+    const lista = t ? t.equipos : [];
+    opciones($('pgEquipo'), lista.map((q) => ({ valor: q.idEquipo, texto: q.equipo })),
+      { vacio: !t ? 'Primero selecciona un torneo' : 'Selecciona el equipo' });
+    $('pgEquipo').dataset.vacia = t ? '0' : '1';
+    $('pgEquipo').disabled = concepto() !== 'inscripcion' || !t;
+    $('pgMonto').value = t ? t.costo.toFixed(2) : '';
+    mostrarInscripcion();
+  });
+  $('pgEquipo').addEventListener('change', mostrarInscripcion);
+  $('pgConceptos').addEventListener('change', () => {
+    const t = concepto() === 'inscripcion' ? torneoInscripcion() : null;
+    $('pgMonto').value = t ? t.costo.toFixed(2) : '';
+    aplicarConcepto();
+  });
   $('pgMonto').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/[^\d.]/g, ''); });
 
-  async function abrirRegistro() {
+  /** Abre el panel. Desde Torneos: { idTorneo, idEquipo, alGuardar } para la inscripción de un equipo. */
+  async function abrirRegistro({ idTorneo = null, idEquipo = null, alGuardar = null } = {}) {
     const r = await api('GET', '/api/admin/pagos/catalogos');
     if (!r.ok) return aviso(r.datos.mensaje, 'error');
     estado.catalogos = r.datos;
+    alGuardarPago = alGuardar;
     formPago.reset();
     limpiarErrores(formPago);
     opciones($('pgTorneo'), r.datos.torneos.map((t) => ({ valor: t.id, texto: `${t.nombre} (${t.juegos.length} por pagar)` })),
       { vacio: r.datos.torneos.length ? 'Selecciona un torneo...' : 'No hay juegos de torneo pendientes de pago' });
+    opciones($('pgTorneoInsc'), r.datos.inscripciones.map((t) => ({ valor: t.id, texto: `${t.nombre} (${t.equipos.length} sin pagar)` })),
+      { vacio: r.datos.inscripciones.length ? 'Selecciona un torneo...' : 'No hay inscripciones pendientes de pago', valor: idTorneo || '' });
     opciones($('pgMetodo'), r.datos.metodos.map((m) => ({ valor: m.id, texto: m.nombre })));
+    if (idTorneo) formPago.querySelector('input[name="concepto"][value="inscripcion"]').checked = true;
     $('pgTorneo').dispatchEvent(new Event('change'));
+    $('pgTorneoInsc').dispatchEvent(new Event('change'));
+    if (idEquipo) { $('pgEquipo').value = String(idEquipo); mostrarInscripcion(); }
+    aplicarConcepto();
+    if (idTorneo && (!torneoInscripcion() || !$('pgEquipo').value)) {
+      aviso('Esa inscripción ya tiene un pago registrado o el torneo no cobra inscripción.', 'error', 6000);
+    }
     $('dlgPago').showModal();
-    $('pgTorneo').focus();
+    (concepto() === 'inscripcion' ? (idEquipo ? $('pgMonto') : $('pgTorneoInsc')) : $('pgTorneo')).focus();
   }
 
   formPago.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const v = V.validarPagoJuego(datosFormulario(formPago));
-    if (!v.ok) return mostrarErrores(formPago, v.errores, 'Revisa los campos marcados.');
+    const datos = datosFormulario(formPago);
+    const inscripcion = concepto() === 'inscripcion';
+    let v, ruta;
+    if (inscripcion) {
+      v = V.validarPagoInscripcion({ ...datos, idTorneo: $('pgTorneoInsc').value, idEquipo: $('pgEquipo').value });
+      ruta = '/api/admin/pagos/inscripciones';
+    } else {
+      v = V.validarPagoJuego(datos);
+      ruta = '/api/admin/pagos';
+    }
+    // En inscripción, el torneo es otro campo de la pantalla
+    const errores = (e2) => (inscripcion && e2 && e2.idTorneo ? { ...e2, idTorneoInscripcion: e2.idTorneo } : e2 || {});
+    if (!v.ok) return mostrarErrores(formPago, errores(v.errores), 'Revisa los campos marcados.');
     const boton = $('btnGuardarPago');
     ocupado(boton, true, 'Registrando…');
-    const r = await api('POST', '/api/admin/pagos', v.datos);
+    const r = await api('POST', ruta, v.datos);
     ocupado(boton, false);
-    if (!r.ok) return mostrarErrores(formPago, r.datos.errores || {}, r.datos.mensaje);
+    if (!r.ok) return mostrarErrores(formPago, errores(r.datos.errores), r.datos.mensaje);
     $('dlgPago').close();
     aviso(r.datos.mensaje, 'exito', 6000);
+    if (alGuardarPago) {
+      const fn = alGuardarPago;
+      alGuardarPago = null;
+      return fn(r.datos.pago);
+    }
     estado.fecha = F.hoy();
     estado.todos = false;
     estado.pagina = 1;
@@ -268,9 +339,21 @@
   $('pgEstado').addEventListener('change', () => { estado.pagina = 1; cargar(); });
   $('pgVerTodos').addEventListener('click', () => { estado.todos = !estado.todos; estado.pagina = 1; cargar(); });
   $('pgExportar').addEventListener('click', () => { window.location.href = '/api/admin/pagos/exportar'; });
-  $('btnRegistrarPago').addEventListener('click', abrirRegistro);
+  $('btnRegistrarPago').addEventListener('click', () => abrirRegistro());
 
   window.Panel.registrar('pagos', 'Pagos', cargar);
   /** Para "Ver todos →" desde Reportes */
-  window.Pagos = { verTodos() { estado.todos = true; estado.pagina = 1; } };
+  window.Pagos = {
+    verTodos() { estado.todos = true; estado.pagina = 1; },
+    /** Desde Torneos: registrar el pago de la inscripción de un equipo. */
+    registrarInscripcion: (idTorneo, idEquipo, alGuardar) => abrirRegistro({ idTorneo, idEquipo, alGuardar }),
+    /** Desde Torneos: ver todos los pagos de un equipo (por ejemplo, uno por validar). */
+    buscar(texto) {
+      $('pgBuscar').value = texto;
+      $('pgEstado').value = '';
+      estado.todos = true;
+      estado.pagina = 1;
+      if (location.hash === '#pagos') cargar(); else location.hash = '#pagos';
+    }
+  };
 })();

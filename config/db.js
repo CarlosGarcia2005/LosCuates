@@ -54,7 +54,7 @@ let promesaConexion = null;
 /** Abre el pool la primera vez y reutiliza la misma promesa después. */
 function conectar() {
   if (!promesaConexion) {
-    promesaConexion = pool.connect().catch((err) => { promesaConexion = null; throw err; });
+    promesaConexion = pool.connect().then(revisarZona).catch((err) => { promesaConexion = null; throw err; });
   }
   return promesaConexion;
 }
@@ -144,6 +144,31 @@ function traducirError(err) {
   return err;
 }
 
+// ---------- Zona horaria ----------
+// GETDATE() en Azure SQL siempre da la hora UTC. Para que "ahora" en la base sea la hora de
+// México (igual que en Node), cada GETDATE() de las consultas se cambia por la hora convertida
+// a DB_ZONA_HORARIA (nombre de zona de Windows). Vacío = usar GETDATE() tal cual.
+// Al conectar se revisa que la zona exista en el servidor; si no, se usa GETDATE() y se avisa.
+const ZONA_BD = (process.env.DB_ZONA_HORARIA ?? 'Central Standard Time (Mexico)').trim();
+let ahoraSql = 'GETDATE()';
+
+async function revisarZona() {
+  if (!ZONA_BD) return;
+  if (!/^[A-Za-z0-9 ()+.-]+$/.test(ZONA_BD)) {
+    console.warn(`⚠ DB_ZONA_HORARIA "${ZONA_BD}" no es un nombre de zona válido; se usa GETDATE().`);
+    return;
+  }
+  try {
+    const r = await pool.request().input('zona', sql.NVarChar(100), ZONA_BD)
+      .query('SELECT COUNT(*) AS n FROM sys.time_zone_info WHERE name = @zona');
+    if (r.recordset[0].n) ahoraSql = `CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'${ZONA_BD}' AS DATETIME)`;
+    else console.warn(`⚠ La zona "${ZONA_BD}" no existe en SQL Server; se usa GETDATE().`);
+  } catch (err) {
+    console.warn('⚠ No se pudo revisar la zona horaria de la base; se usa GETDATE():', err.message);
+  }
+}
+const conHoraLocal = (texto) => (ahoraSql === 'GETDATE()' ? texto : texto.replace(/\bGETDATE\(\)/gi, ahoraSql));
+
 const ES_INSERT = /^\s*(?:--[^\n]*\n\s*)*INSERT\s/i;
 
 /**
@@ -153,7 +178,7 @@ const ES_INSERT = /^\s*(?:--[^\n]*\n\s*)*INSERT\s/i;
 async function consulta(textoSql, parametros = {}, transaccionActiva = null) {
   await conectar();
   const solicitud = transaccionActiva ? new sql.Request(transaccionActiva) : pool.request();
-  let texto = prepararSolicitud(solicitud, textoSql, parametros);
+  let texto = conHoraLocal(prepararSolicitud(solicitud, textoSql, parametros));
 
   // Un INSERT devuelve el id recién creado (SCOPE_IDENTITY no incluye los de los triggers)
   const esInsert = ES_INSERT.test(texto) && !/;\s*\S/.test(texto.replace(/;\s*$/, ''));
@@ -196,4 +221,4 @@ async function transaccion(fn) {
   }
 }
 
-module.exports = { sql, pool, conectar, consulta, transaccion, NOMBRE_APP };
+module.exports = { sql, pool, conectar, consulta, transaccion, NOMBRE_APP, ahoraSql: () => ahoraSql };
