@@ -44,9 +44,17 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 3 11 11"/><path d="M8.5 9.5 4 14c-1 1-1.5 3.5-1 6.5 3 .5 5.5 0 6.5-1l4.5-4.5z"/><path d="m6 18 2-2M9.5 18.5l2-2"/></svg>
         Limpieza
       </a>
+      <a href="#mis-reservas" data-seccion="mis-reservas" id="enlaceMisReservas" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M16 2.5v4M8 2.5v4M3 10h18"/></svg>
+        Mis reservas y pagos
+      </a>
+      <a href="#mis-equipos" data-seccion="mis-equipos" id="enlaceMisEquipos" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>
+        Mis equipos y torneos
+      </a>
       <a href="/admin" id="enlaceAdmin" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
-        Panel de administración
+        <span id="enlaceAdminTexto">Panel de administración</span>
       </a>
     </nav>
 
@@ -146,16 +154,43 @@
     <!-- ===================== MIS PARTIDOS (árbitros) ===================== -->
     <section data-seccion="mis-partidos" id="seccion-mis-partidos" hidden>
       <header class="encabezado">
-        <div><p class="kicker kicker--linea">Arbitraje</p><h1>Mis partidos</h1><p>Confirma o rechaza los partidos que te asignaron. El administrador ve tu respuesta al momento.</p></div>
+        <div><p class="kicker kicker--linea">Arbitraje</p><h1>Mis partidos</h1><p>Confirma o rechaza los partidos que te asignaron y, como árbitro central, registra el marcador al terminar.</p></div>
       </header>
       <div class="pila">
         <div class="stats-3" id="mpResumen"></div>
+        <article class="tarjeta" id="mpRegistrarBloque" hidden>
+          <div class="tarjeta__cabeza"><div><h2>Falta registrar el resultado</h2><p>Partidos que ya empezaron donde eres el árbitro central.</p></div></div>
+          <div class="mis-partidos" id="mpPorRegistrar"></div>
+        </article>
         <div class="mis-partidos" id="mpProximos"></div>
         <article class="tarjeta">
           <div class="tarjeta__cabeza"><div><h2>Partidos anteriores</h2><p>Últimos 30 días</p></div></div>
-          <div class="tabla-contenedor"><table><thead><tr><th>Fecha</th><th>Partido</th><th>Torneo</th><th>Puesto</th><th>Respuesta</th></tr></thead><tbody id="mpAnteriores"></tbody></table></div>
+          <div class="tabla-contenedor"><table><thead><tr><th>Fecha</th><th>Partido</th><th>Torneo</th><th>Puesto</th><th>Respuesta</th><th>Resultado</th></tr></thead><tbody id="mpAnteriores"></tbody></table></div>
         </article>
       </div>
+    </section>
+
+    <!-- ===================== MIS RESERVAS Y PAGOS (clientes) ===================== -->
+    <section data-seccion="mis-reservas" id="seccion-mis-reservas" hidden>
+      <header class="encabezado">
+        <div><p class="kicker kicker--linea">Mis reservas</p><h1>Mis reservas y pagos</h1><p>Tus reservas con su folio, su estado y su pago. Si pagaste con transferencia o tarjeta, sube aquí tu comprobante.</p></div>
+      </header>
+      <div class="pila">
+        <div class="stats-3" id="crResumen"></div>
+        <article class="tarjeta">
+          <div class="tarjeta__cabeza"><div><h2>Reservas</h2><p>Comprobante: PNG, JPG o PDF de hasta 5 MB. El administrador lo revisa y valida tu pago.</p></div></div>
+          <div class="tabla-contenedor"><table><thead><tr><th>Folio</th><th>Fecha y horario</th><th>Cancha</th><th>Estado</th><th>Pago</th><th></th></tr></thead><tbody id="crLista"></tbody></table></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ===================== MIS EQUIPOS Y TORNEOS (clientes) ===================== -->
+    <section data-seccion="mis-equipos" id="seccion-mis-equipos" hidden>
+      <header class="encabezado">
+        <div><p class="kicker kicker--linea">Mis equipos</p><h1>Mis equipos y torneos</h1><p>Los equipos de los que eres responsable, sus torneos, el calendario y la tabla de posiciones.</p></div>
+      </header>
+      <div class="pila" id="ceEquipos"></div>
+      <div class="pila" id="ceDetalle" hidden></div>
     </section>
 
     <!-- ===================== LIMPIEZA ===================== -->
@@ -245,6 +280,30 @@
 
 
 <!-- ===================== DIÁLOGO: RECHAZAR PARTIDO ===================== -->
+<dialog id="dlgMarcador" class="dialogo--chico" aria-labelledby="dlgMarcadorTitulo">
+  <div class="dialogo__cabeza">
+    <div><h2 id="dlgMarcadorTitulo">Registrar resultado</h2><p id="dlgMarcadorSub"></p></div>
+    <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+  </div>
+  <div class="dialogo__cuerpo">
+    <form id="formMarcador" class="formulario" novalidate>
+      <p class="form-error" hidden></p>
+      <div class="campo"><label for="mkLocal" id="mkLocalTexto">Goles del local</label><input id="mkLocal" name="golesLocal" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="0"><small data-error="golesLocal"></small></div>
+      <div class="campo"><label for="mkVisitante" id="mkVisitanteTexto">Goles del visitante</label><input id="mkVisitante" name="golesVisitante" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="0"><small data-error="golesVisitante"></small></div>
+      <div class="campo campo--completo"><label for="mkDefault">¿Algún equipo no se presentó?</label>
+        <select id="mkDefault" name="noSePresento"><option value="">No, se jugó el partido</option><option value="local" id="mkDefLocal">No llegó el local</option><option value="visitante" id="mkDefVisitante">No llegó el visitante</option></select>
+        <small data-error="noSePresento"></small><span class="ayuda">Si un equipo no llegó, el otro gana 3–0 por default.</span></div>
+      <div class="campo" id="mkPenLocalCampo" hidden><label for="mkPenLocal" id="mkPenLocalTexto">Penales del local</label><input id="mkPenLocal" name="penalesLocal" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="0"><small data-error="penalesLocal"></small></div>
+      <div class="campo" id="mkPenVisitanteCampo" hidden><label for="mkPenVisitante" id="mkPenVisitanteTexto">Penales del visitante</label><input id="mkPenVisitante" name="penalesVisitante" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="0"><small data-error="penalesVisitante"></small></div>
+      <p class="ayuda campo--completo">Revisa bien el marcador: una vez guardado, solo el administrador o el coordinador de árbitros lo pueden corregir.</p>
+      <div class="form-acciones">
+        <button class="boton boton--secundario" type="button" data-cerrar>Cancelar</button>
+        <button class="boton boton--primario" type="submit">Guardar resultado</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 <dialog id="dlgRechazo" class="dialogo--chico" aria-labelledby="dlgRechazoTitulo">
   <div class="dialogo__cabeza">
     <div><h2 id="dlgRechazoTitulo">Rechazar partido</h2><p id="dlgRechazoSub"></p></div>
@@ -375,6 +434,7 @@
 <script src="/js/ui.js"></script>
 <script src="/js/limpieza.js"></script>
 <script src="/js/mis-partidos.js"></script>
+<script src="/js/cliente.js"></script>
 <script src="/js/perfil.js"></script>
 </body>
 </html>

@@ -34,7 +34,7 @@
   // Si ya hay sesión, ir directo al panel
   api('GET', '/api/auth/sesion').then((r) => {
     if (r.ok && r.datos.usuario) {
-      window.location.href = r.datos.usuario.nivel === 'Administrador' ? '/admin' : '/perfil';
+      window.location.href = r.datos.usuario.destino || (r.datos.usuario.nivel === 'Administrador' ? '/admin' : '/perfil');
     }
   });
 

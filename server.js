@@ -1,13 +1,12 @@
-// =====================================================================
 //  Servidor - Gestor Deportivo Rancho Seco
 //  Node.js + Express + SQL Server | JWT + MFA (TOTP) + Bitácora
-// =====================================================================
 require('dotenv').config();
 
 // Hora de México para toda la app (Vercel y Azure trabajan en UTC, 6 horas adelante).
 // Se puede cambiar con ZONA_HORARIA en .env (ej. America/Monterrey).
 process.env.TZ = process.env.ZONA_HORARIA || 'America/Mexico_City';
 
+const fs = require('fs');
 const path = require('path');
 const express = require('express');
 
@@ -20,12 +19,13 @@ const { detectorInyeccion } = require('./src/seguridad/detector');
 const { datosSeguros } = require('./src/seguridad/datos-seguros');
 const vigilancia = require('./src/seguridad/vigilancia');
 const archivoRegistro = require('./src/seguridad/archivo-registro');
-const { requiereSesion, requiereAdmin, requiereFuncion } = require('./src/autenticacion');
+const { requiereSesion, requiereAdmin, requiereModulo, requiereFuncion } = require('./src/autenticacion');
+const { modulosPanel, destinoDe } = require('./src/funciones');
 const { noEncontrado, manejadorErrores, asincrono } = require('./src/errores');
 const bitacora = require('./src/bitacora');
 const { revisarConfiguracion } = require('./src/seguridad/configuracion');
 
-// ---------- Revisar configuración antes de arrancar ----------
+// Revisar configuración antes de arrancar
 try {
   jwt.secreto();
   obtenerClave();
@@ -57,7 +57,7 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '20kb' }));
 
-// ---------- API ----------
+// API
 const limitadorApi = crearLimitador({
   ventanaMs: 60 * 1000, maximo: 300,
   alExceder: (req, { maximo }) => bitacora.registrar(req, {
@@ -71,18 +71,21 @@ app.use('/api/admin/canchas', requiereSesion, requiereAdmin, require('./src/ruta
 app.use('/api/admin/reservas', requiereSesion, requiereAdmin, require('./src/rutas/reservas'));
 app.use('/api/admin/seguridad', requiereSesion, requiereAdmin, require('./src/rutas/seguridad'));
 app.use('/api/admin/equipos', requiereSesion, requiereAdmin, require('./src/rutas/equipos'));
-app.use('/api/admin/torneos', requiereSesion, requiereAdmin, require('./src/rutas/torneos'));
-app.use('/api/admin/arbitros', requiereSesion, requiereAdmin, require('./src/rutas/arbitros'));
+// Torneos y Árbitros: administradores y Coordinador de Árbitros
+app.use('/api/admin/torneos', requiereSesion, requiereModulo('torneos'), require('./src/rutas/torneos'));
+app.use('/api/admin/arbitros', requiereSesion, requiereModulo('arbitros'), require('./src/rutas/arbitros'));
 app.use('/api/admin/pagos', requiereSesion, requiereAdmin, require('./src/rutas/pagos'));
 app.use('/api/admin/reportes', requiereSesion, requiereAdmin, require('./src/rutas/reportes'));
 // Limpieza: administradores y personal de limpieza · Mis partidos: usuarios con rol Árbitro
 app.use('/api/limpieza', requiereSesion, requiereFuncion('limpieza', { tambienAdmin: true }), require('./src/rutas/limpieza'));
 app.use('/api/arbitraje', requiereSesion, requiereFuncion('arbitro'), require('./src/rutas/arbitraje'));
+// Mis reservas, pagos, equipos y torneos: usuarios con rol Cliente (solo sus propios datos)
+app.use('/api/cliente', requiereSesion, requiereFuncion('cliente'), require('./src/rutas/cliente'));
 app.use('/api/admin', requiereSesion, requiereAdmin, require('./src/rutas/admin'));
 app.use('/api/perfil', requiereSesion, require('./src/rutas/perfil'));
 app.use('/api', noEncontrado);
 
-// ---------- Páginas protegidas ----------
+// Páginas protegidas
 function pagina(archivo, accion, descripcion) {
   return asincrono(async (req, res) => {
     await bitacora.registrar(req, { accion, modulo: 'Navegación', descripcion });
@@ -90,23 +93,33 @@ function pagina(archivo, accion, descripcion) {
   });
 }
 
-app.get('/admin', sinCache, requiereSesion, requiereAdmin,
-  pagina('admin.html', 'ACCESO_PANEL', 'Entró al panel de administración'));
+// El panel se manda con la lista de módulos que puede usar quien entra (<meta name="modulos">):
+// el Administrador ve todo ("*"); el Coordinador de Árbitros solo Torneos y Árbitros.
+// Es solo para la pantalla: cada API vuelve a revisar el permiso (requiereModulo / requiereAdmin).
+const PANEL_HTML = fs.readFileSync(path.join(VISTAS, 'admin.html'), 'utf8');
+app.get('/admin', sinCache, requiereSesion, requiereModulo('panel'), asincrono(async (req, res) => {
+  const modulos = modulosPanel(req.usuario);
+  await bitacora.registrar(req, {
+    accion: 'ACCESO_PANEL', modulo: 'Navegación',
+    descripcion: modulos.includes('*') ? 'Entró al panel de administración' : `Entró al panel (módulos: ${modulos.join(', ')})`
+  });
+  res.type('html').send(PANEL_HTML.replace('<head>', `<head>\n  <meta name="modulos" content="${modulos.join(',')}">`));
+}));
 app.get('/perfil', sinCache, requiereSesion,
   pagina('perfil.html', 'ACCESO_PANEL', 'Entró a su perfil de usuario'));
 app.get(['/inicio', '/inicio.html'], requiereSesion, (req, res) =>
-  res.redirect(req.usuario.nivel === 'Administrador' ? '/admin' : '/perfil'));
+  res.redirect(destinoDe(req.usuario)));
 
-// ---------- Archivos públicos (login, css, js) ----------
+// Archivos públicos (login, css, js)
 app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', dotfiles: 'deny' }));
 
-// ---------- Errores ----------
+// Errores
 app.use(noEncontrado);
 app.use(manejadorErrores);
 
 process.on('unhandledRejection', (err) => console.error('[Promesa no controlada]', err));
 
-// ---------- Arranque ----------
+// Arranque
 /** Revisa que ya se hayan ejecutado los scripts de sql/ en la base. Lanza un error con el script que falta. */
 async function revisarBaseDeDatos() {
   const [r] = await consulta(`

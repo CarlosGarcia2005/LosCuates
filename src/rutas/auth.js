@@ -5,7 +5,7 @@
 //  Solo después del paso 2 se entrega el JWT de acceso.
 // =====================================================================
 const express = require('express');
-const { funcionesDe } = require('../funciones');
+const { funcionesDe, modulosPanel, destinoDe } = require('../funciones');
 const QRCode = require('qrcode');
 
 const { consulta } = require('../../config/db');
@@ -223,7 +223,7 @@ router.post('/mfa', limitadorMfa, contexto('MFA_FALLIDO', 'Autenticación', 'Usu
     }
 
     res.json({
-      destino: u.Nivel_Acceso === 'Administrador' ? '/admin' : '/perfil',
+      destino: destinoDe({ nivel: u.Nivel_Acceso, rol: u.Rol }),
       usuario: { nombre: `${u.Nombre} ${u.Apellido_Paterno}`, rol: u.Rol },
       avisoContrasena: Boolean(temporal.debil)
     });
@@ -233,7 +233,10 @@ router.post('/mfa', limitadorMfa, contexto('MFA_FALLIDO', 'Autenticación', 'Usu
 // También sirve para renovar la sesión mientras el usuario está activo (A07)
 router.get('/sesion', requiereSesion, (req, res) => {
   const { id, nombre, correo, rol, nivel } = req.usuario;
-  res.json({ usuario: { id, nombre, correo, rol, nivel, funciones: funcionesDe(rol) }, inactividadSeg: jwt.INACTIVIDAD_SEG });
+  res.json({
+    usuario: { id, nombre, correo, rol, nivel, funciones: funcionesDe(rol), modulos: modulosPanel(req.usuario), destino: destinoDe(req.usuario) },
+    inactividadSeg: jwt.INACTIVIDAD_SEG
+  });
 });
 
 router.post('/logout', asincrono(async (req, res) => {

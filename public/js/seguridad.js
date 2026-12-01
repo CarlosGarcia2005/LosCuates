@@ -104,8 +104,10 @@
       primera = false;
     } catch { /* sin conexión: se intenta en el siguiente minuto */ }
   }
-  sondearAlertas();
-  setInterval(sondearAlertas, 60 * 1000);
+  if (window.App.puede('seguridad')) {
+    sondearAlertas();
+    setInterval(sondearAlertas, 60 * 1000);
+  }
 
   async function cargarSeguridad() {
     const r = await api('GET', `/api/admin/seguridad?dias=${encodeURIComponent($('segDias').value)}`);

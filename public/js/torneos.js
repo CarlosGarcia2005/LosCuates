@@ -788,7 +788,9 @@
     const t = d.torneo;
     const filas = d.inscritos.map((i) => {
       let accion = null;
-      if (i.pago === 'Sin pagar' && t.estado !== 'Cancelado') {
+      if (!window.App.puede('pagos')) {
+        accion = null;   // los cobros son del módulo Pagos (Administrador)
+      } else if (i.pago === 'Sin pagar' && t.estado !== 'Cancelado') {
         accion = h('button', { class: 'boton boton--secundario boton--chico', type: 'button',
           onclick: () => window.Pagos.registrarInscripcion(t.idTorneo, i.idEquipo, recargarDetalle) }, icono('billete'), 'Registrar pago');
       } else if (i.pago === 'Por validar' || i.pago === 'Con discrepancia') {

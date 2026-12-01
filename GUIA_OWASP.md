@@ -471,6 +471,16 @@ administrador pega el enlace del comprobante y el servidor lo descarga. Es la ú
 | **A07** | Un usuario dado de baja pierde su contraseña (se cambia por una aleatoria), su MFA y sus sesiones (`Token_Version + 1`); su correo queda libre. |
 | **A09** | Crear/editar/eliminar torneos, registrar/corregir/quitar resultados, pagos de inscripción, dar de baja usuarios y eliminar roles quedan en la bitácora firmada. Como la bitácora es inmutable, un usuario con movimientos no se borra: se da de baja para conservar quién hizo qué. Los triggers de `Juego` y `Rol` registran también los cambios hechos directo en SQL Server (SSMS). |
 
+## Permisos por rol (v9.2): cómo se protegen
+
+| Riesgo | Coordinador de Árbitros · Cliente · Árbitro (resultado) |
+|---|---|
+| **A01** | Los permisos viven en **un solo lugar** (`src/funciones.js`): el Administrador usa todo y el **Coordinador de Árbitros** solo los módulos **Torneos** y **Árbitros**. El servidor lo revisa en cada API con `requiereModulo('torneos')` / `requiereModulo('arbitros')`; Pagos, Reservas, Usuarios, Roles, Reportes, Seguridad y Bitácora siguen con `requiereAdmin`, así que si el coordinador arma una petición a mano a esas rutas **se le expulsa** (SESION_EXPULSADA). El panel le llega con `<meta name="modulos">` solo para ocultar el resto del menú y no llamar alertas de otros módulos; la seguridad la pone el servidor, no la pantalla. |
+| **A01** | El **Cliente** solo ve lo suyo: cada consulta de `/api/cliente` filtra con el id de la sesión (`r.idUsuario = @yo`, `q.idUsuario = @yo`). Si pide la reserva o el comprobante de otro cliente se le expulsa; un torneo donde no juega su equipo responde 404. En el calendario no se le muestran folios ni pagos de los demás equipos. |
+| **A01** | El **Árbitro** solo registra el marcador de **sus** partidos como **árbitro central**, con la asignación **confirmada**, desde la hora de inicio y **solo una vez**: las correcciones las hacen el Administrador o el Coordinador. Usa exactamente la misma función que Torneos (`guardarResultado`), con las mismas reglas de penales, liguilla y rondas siguientes. |
+| **A04 / A08** | El comprobante que sube el cliente pasa por las mismas revisiones que el del administrador: tipo real del archivo (no solo la extensión), máximo 5 MB, y solo para pagos **por validar** o **con discrepancia** de reservas activas. |
+| **A09** | `COMPROBANTE_SUBIDO` (el cliente), `RESULTADO_REGISTRADO` (el árbitro) y todo lo que hace el coordinador quedan en la bitácora firmada con el nombre y el rol de quien lo hizo. `ACCESO_PANEL` dice qué módulos tenía quien entró. |
+
 ## Formato al crear el torneo, sorteo de un clic y horario (v9): cómo se protegen
 
 | Riesgo | Nombre repetido · Fechas · Formato y calendario · Sortear · Horario |

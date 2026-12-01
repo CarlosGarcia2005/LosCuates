@@ -2,7 +2,7 @@
 //  Consultas de usuarios que se reutilizan en varias rutas
 // =====================================================================
 const { consulta } = require('../config/db');
-const { funcionesDe } = require('./funciones');
+const { funcionesDe, modulosPanel } = require('./funciones');
 
 const SELECT_USUARIO = `
   SELECT u.idUsuario, u.idGenero, g.Genero, u.idRol, r.Rol, r.Nivel_Acceso,
@@ -41,6 +41,7 @@ function vista(u) {
     rol: u.Rol,
     nivel: u.Nivel_Acceso,
     funciones: funcionesDe(u.Rol),
+    modulos: modulosPanel({ nivel: u.Nivel_Acceso, rol: u.Rol }),
     estado: u.Estado,
     mfaActivo: Boolean(u.MFA_Activo),
     ultimoAcceso: u.Ultimo_Acceso,

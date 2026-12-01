@@ -1,6 +1,4 @@
-/* =====================================================================
-   Paneles (Administrador y Perfil) - Gestor Deportivo Rancho Seco
-   ===================================================================== */
+/* Paneles (Administrador y Perfil) - Gestor Deportivo Rancho Seco */
 :root {
   --verde-900: #0b3219;
   --verde-800: #0d3b1c;
@@ -40,7 +38,7 @@ body {
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--verde-600); }
 
-/* ---------- Estructura ---------- */
+/* Estructura */
 .app { display: grid; grid-template-columns: 264px 1fr; min-height: 100vh; }
 
 .lateral {
@@ -99,7 +97,7 @@ a { color: var(--verde-600); }
 .encabezado p { color: var(--texto-2); margin-top: 4px; }
 .encabezado__acciones { display: flex; gap: 10px; flex-wrap: wrap; }
 
-/* ---------- Tarjetas e indicadores ---------- */
+/* Tarjetas e indicadores */
 .tarjeta {
   background: var(--superficie); border: 1px solid var(--borde);
   border-radius: var(--radio-lg); box-shadow: var(--sombra);
@@ -139,7 +137,7 @@ a { color: var(--verde-600); }
 .actividad p { font-size: .9rem; line-height: 1.45; }
 .actividad small { color: var(--texto-3); font-size: .8rem; }
 
-/* ---------- Tablas ---------- */
+/* Tablas */
 .tabla-contenedor { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 th {
@@ -161,7 +159,7 @@ tr.fila-clic { cursor: pointer; }
 .descripcion { max-width: 420px; line-height: 1.4; }
 .vacio { text-align: center; padding: 42px 16px; color: var(--texto-3); }
 
-/* ---------- Etiquetas ---------- */
+/* Etiquetas */
 .etiqueta {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 3px 10px; border-radius: 999px;
@@ -174,7 +172,7 @@ tr.fila-clic { cursor: pointer; }
 .etiqueta--azul { background: var(--azul-100); color: var(--azul); }
 .etiqueta--oscuro { background: var(--verde-800); color: #fff; }
 
-/* ---------- Botones ---------- */
+/* Botones */
 .boton {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   height: 40px; padding: 0 16px; border-radius: 9px;
@@ -193,7 +191,7 @@ tr.fila-clic { cursor: pointer; }
 .boton--icono:hover { background: var(--verde-050); color: var(--verde-600); border-color: var(--verde-100); }
 .boton--icono svg { width: 16px; height: 16px; }
 
-/* ---------- Filtros ---------- */
+/* Filtros */
 .filtros { display: flex; flex-wrap: wrap; gap: 10px; padding: 16px 22px; border-bottom: 1px solid var(--borde); align-items: flex-end; }
 .filtros .campo { margin: 0; }
 .filtros .campo label { font-size: .78rem; }
@@ -204,7 +202,7 @@ tr.fila-clic { cursor: pointer; }
 .paginacion span { color: var(--texto-2); font-size: .88rem; }
 .paginacion div { display: flex; gap: 8px; }
 
-/* ---------- Formularios ---------- */
+/* Formularios */
 .formulario { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; }
 .campo { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
 .campo--completo { grid-column: 1 / -1; }
@@ -229,7 +227,7 @@ input.invalido, select.invalido { border-color: var(--rojo); box-shadow: 0 0 0 3
 .form-acciones { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
 .input-codigo { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 1.35rem; letter-spacing: .45em; text-align: center; }
 
-/* ---------- Diálogos ---------- */
+/* Diálogos */
 dialog {
   border: 0; border-radius: var(--radio-lg); padding: 0;
   width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
@@ -263,7 +261,7 @@ pre.json {
 }
 .subtitulo { font-size: .95rem; font-weight: 700; margin: 18px 0 10px; }
 
-/* ---------- Perfil ---------- */
+/* Perfil */
 .perfil-cabeza { display: flex; align-items: center; gap: 20px; padding: 26px; }
 .perfil-cabeza .avatar { width: 72px; height: 72px; font-size: 1.5rem; }
 .perfil-cabeza h2 { font-size: 1.4rem; font-weight: 800; }
@@ -280,7 +278,7 @@ pre.json {
 .aviso-permisos svg { width: 20px; height: 20px; flex-shrink: 0; }
 .pila { display: flex; flex-direction: column; gap: 20px; }
 
-/* ---------- Avisos flotantes ---------- */
+/* Avisos flotantes */
 .avisos { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 100; }
 .aviso {
   min-width: 260px; max-width: 380px; padding: 13px 16px; border-radius: 10px;
@@ -292,7 +290,7 @@ pre.json {
 
 .cargando { color: var(--texto-3); padding: 30px; text-align: center; }
 
-/* ---------- Responsivo ---------- */
+/* Responsivo */
 @media (max-width: 1180px) {
   .indicadores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rejilla-2 { grid-template-columns: 1fr; }
@@ -322,7 +320,7 @@ pre.json {
   .filtros .campo { flex: 1 1 100%; }
 }
 
-/* ---------- Páginas de error ---------- */
+/* Páginas de error */
 .pagina-error { min-height: 100vh; display: grid; place-items: center; }
 .pagina-error .tarjeta { max-width: 460px; text-align: center; padding: 40px 32px; }
 .pagina-error__codigo { font-size: 3.4rem; font-weight: 800; color: var(--verde-600); letter-spacing: -.03em; }
@@ -331,9 +329,7 @@ pre.json {
 
 .sin-salto { white-space: nowrap; }
 
-/* =====================================================================
-   Canchas y Reservas
-   ===================================================================== */
+/* Canchas y Reservas */
 .kicker {
   font-size: .74rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase;
   color: var(--verde-600); margin-bottom: 6px;
@@ -478,7 +474,7 @@ fieldset.campo legend, .etiqueta-campo { font-weight: 600; font-size: .86rem; co
 .panel select, .panel input:not([type=radio]):not([type=checkbox]), .panel textarea { width: 100%; min-width: 0; }
 .panel select { text-overflow: ellipsis; }
 
-/* ---------- Seguridad (OWASP) ---------- */
+/* Seguridad (OWASP) */
 .riesgos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }
 .riesgo { display: flex; flex-direction: column; }
 .riesgo__cabeza { padding: 18px 20px 14px; border-bottom: 1px solid var(--borde); }
@@ -509,7 +505,7 @@ fieldset.campo legend, .etiqueta-campo { font-weight: 600; font-size: .86rem; co
 @media (max-width: 1180px) { .riesgos { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 820px) { .riesgos { grid-template-columns: 1fr; } }
 
-/* ---------- [OWASP A07] Aviso de inactividad ---------- */
+/* [OWASP A07] Aviso de inactividad */
 .aviso-inactividad {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 120;
   display: flex; align-items: center; gap: 16px; padding: 14px 18px; border-radius: 12px;
@@ -518,7 +514,7 @@ fieldset.campo legend, .etiqueta-campo { font-weight: 600; font-size: .86rem; co
 }
 .aviso-inactividad .boton { white-space: nowrap; }
 
-/* ---------- [OWASP A09] Alertas de seguridad ---------- */
+/* [OWASP A09] Alertas de seguridad */
 .menu__alerta {
   margin-left: auto; min-width: 22px; padding: 1px 7px; border-radius: 999px;
   background: #dc2626; color: #fff; font-size: .72rem; font-weight: 700; text-align: center; line-height: 1.5;

@@ -1,6 +1,7 @@
 // =====================================================================
 //  API "Mis partidos" para usuarios con rol Árbitro (desde Mi perfil)
 //  GET /mis-partidos · POST /asignaciones/:id/confirmar · POST /asignaciones/:id/rechazar
+//  PUT /partidos/:idJuego/resultado (el árbitro central registra el marcador)
 //  [OWASP A01] Cada árbitro solo ve y responde SUS asignaciones: el id se
 //  compara con el de la sesión; si alguien intenta responder la de otro, se le expulsa.
 // =====================================================================
@@ -14,7 +15,10 @@ const { soloCampos } = require('../seguridad/campos');
 const { expulsar } = require('../seguridad/expulsion');
 const { ErrorApp, validacionEvadida, asincrono } = require('../errores');
 
+const K = require('../../public/js/calendario');
 const textoFecha = (...args) => require('./arbitros').textoFecha(...args);
+// Se carga al usarse para no crear una dependencia circular al arrancar
+const torneos = () => require('./torneos');
 const router = express.Router();
 
 const SELECT_MIA = `
@@ -23,7 +27,9 @@ const SELECT_MIA = `
          j.idJuego, j.Jornada AS jornada, j.Fase AS fase, CONVERT(CHAR(10), j.Fecha_Juego, 23) AS fecha,
          LEFT(CONVERT(CHAR(8), r.Hora_Inicio, 108), 5) AS inicio, LEFT(CONVERT(CHAR(8), r.Hora_Fin, 108), 5) AS fin,
          c.Cancha AS cancha, tc.Tipo_Cancha AS superficie, t.Torneo AS torneo,
-         el.Equipo AS local, ev.Equipo AS visitante,
+         el.Equipo AS local, ev.Equipo AS visitante, j.idTorneo, t.Formato AS formato, t.Estado_Torneo AS estadoTorneo,
+         j.Estado_Juego AS estadoJuego, j.Goles_Local AS golesLocal, j.Goles_Visitante AS golesVisitante,
+         j.Penales_Local AS penalesLocal, j.Penales_Visitante AS penalesVisitante, j.Por_Default AS porDefault,
          CASE WHEN j.Fecha_Juego < GETDATE() THEN 1 ELSE 0 END AS yaPaso
     FROM Asignacion_Arbitro a
     JOIN Juego j ON j.idJuego = a.idJuego
@@ -34,7 +40,23 @@ const SELECT_MIA = `
     JOIN Equipo el ON el.idEquipo = j.idEquipo_Local
     JOIN Equipo ev ON ev.idEquipo = j.idEquipo_Visitante`;
 
-const vista = (f) => ({ ...f, yaPaso: Number(f.yaPaso) === 1, puestoNombre: V.NOMBRES_PUESTO[f.puesto] || f.puesto });
+const numero = (v) => (v === null || v === undefined ? null : Number(v));
+/** ¿Este árbitro puede registrar el marcador? Central, confirmado, el partido ya empezó y no tiene resultado. */
+const puedeCapturar = (f) => f.puesto === 'Central' && f.estado === 'Confirmado' && Number(f.yaPaso) === 1 &&
+  f.estadoJuego === 'Programado' && f.estadoTorneo === 'Abierto';
+const vista = (f) => {
+  const finalizado = f.estadoJuego === 'Finalizado';
+  return {
+    ...f, yaPaso: Number(f.yaPaso) === 1, puestoNombre: V.NOMBRES_PUESTO[f.puesto] || f.puesto,
+    idTorneo: numero(f.idTorneo),
+    golesLocal: finalizado ? numero(f.golesLocal) : null, golesVisitante: finalizado ? numero(f.golesVisitante) : null,
+    penalesLocal: finalizado ? numero(f.penalesLocal) : null, penalesVisitante: finalizado ? numero(f.penalesVisitante) : null,
+    porDefault: Number(f.porDefault) === 1,
+    puedeCapturar: puedeCapturar(f),
+    // En eliminatorias que se definen en penales, el empate pide la tanda
+    requierePenales: Boolean(f.formato) && K.desempateDe(f.formato, f.fase) === 'penales'
+  };
+};
 
 router.get('/mis-partidos', asincrono(async (req, res) => {
   const filas = await consulta(`${SELECT_MIA}
@@ -44,9 +66,11 @@ router.get('/mis-partidos', asincrono(async (req, res) => {
   const proximos = lista.filter((x) => !x.yaPaso);
   res.json({
     proximos,
+    porRegistrar: lista.filter((x) => x.puedeCapturar),
     anteriores: lista.filter((x) => x.yaPaso).reverse(),
     resumen: {
       pendientes: proximos.filter((x) => x.estado === 'Pendiente').length,
+      porRegistrar: lista.filter((x) => x.puedeCapturar).length,
       confirmados: proximos.filter((x) => x.estado === 'Confirmado').length,
       rechazados: proximos.filter((x) => x.estado === 'Rechazado').length
     }
@@ -104,5 +128,26 @@ function responder(estado) {
 
 router.post('/asignaciones/:id/confirmar', ...responder('Confirmado'));
 router.post('/asignaciones/:id/rechazar', ...responder('Rechazado'));
+
+/**
+ * El árbitro central registra el marcador de SU partido (desde la hora de inicio).
+ * Usa exactamente las mismas reglas que Torneos (penales, liguilla, ronda siguiente…).
+ * Solo lo registra: si ya hay resultado, la corrección la hace el administrador o el coordinador.
+ */
+router.put('/partidos/:idJuego/resultado', contexto('RESULTADO_REGISTRADO', 'Torneos', 'Juego'),
+  soloCampos(['golesLocal', 'golesVisitante', 'noSePresento', 'penalesLocal', 'penalesVisitante']), asincrono(async (req, res) => {
+    const idJuego = Number(req.params.idJuego);
+    if (!Number.isInteger(idJuego) || idJuego < 1 || idJuego > 4294967295) throw new ErrorApp(400, 'Partido no válido.');
+    const [a] = await consulta(`
+      SELECT TOP (1) a.Rol_Arbitro AS puesto, a.Estado_Asignacion AS estado, j.idTorneo
+        FROM Asignacion_Arbitro a JOIN Juego j ON j.idJuego = a.idJuego
+       WHERE a.idJuego = @idJuego AND a.idUsuario = @yo
+       ORDER BY CASE a.Rol_Arbitro WHEN 'Central' THEN 0 ELSE 1 END`, { idJuego, yo: req.usuario.id });
+    // [A01] Solo sus propios partidos. Si ya no está asignado (quizá lo reemplazaron) no se le deja.
+    if (!a) throw new ErrorApp(404, 'No estás asignado a ese partido (quizá te reemplazaron).');
+    if (a.puesto !== 'Central') throw new ErrorApp(403, 'El resultado lo registra el árbitro central del partido.');
+    if (a.estado !== 'Confirmado') throw new ErrorApp(409, 'Primero confirma que arbitras este partido.');
+    res.json(await torneos().guardarResultado(req, Number(a.idTorneo), idJuego, { soloNuevo: true }));
+  }));
 
 module.exports = router;

@@ -23,14 +23,19 @@
   window.UI.dialogos();
 
   /* ---------- Secciones ---------- */
-  /** Secciones extra según el rol: Árbitro → Mis partidos; Personal de limpieza → Limpieza */
-  const EXTRAS = { arbitro: ['mis-partidos', 'enlaceMisPartidos', () => window.MisPartidos && window.MisPartidos.cargar()],
-    limpieza: ['limpieza', 'enlaceLimpieza', () => window.Limpieza && window.Limpieza.cargar()] };
+  /** Secciones extra según el rol: Árbitro → Mis partidos; Personal de limpieza → Limpieza;
+   *  Cliente → Mis reservas y pagos + Mis equipos y torneos. [sección, enlace del menú, cargar] */
+  const EXTRAS = {
+    arbitro: [['mis-partidos', 'enlaceMisPartidos', () => window.MisPartidos && window.MisPartidos.cargar()]],
+    limpieza: [['limpieza', 'enlaceLimpieza', () => window.Limpieza && window.Limpieza.cargar()]],
+    cliente: [['mis-reservas', 'enlaceMisReservas', () => window.Cliente && window.Cliente.cargarReservas()],
+      ['mis-equipos', 'enlaceMisEquipos', () => window.Cliente && window.Cliente.cargarEquipos()]]
+  };
   const funciones = () => (perfil && perfil.funciones) || [];
 
   function mostrarSeccion() {
     const nombre = (location.hash || '#perfil').slice(1);
-    const extras = funciones().map((f) => EXTRAS[f]).filter(Boolean);
+    const extras = funciones().flatMap((f) => EXTRAS[f] || []);
     const validas = ['perfil', 'editar', 'seguridad', ...extras.map((x) => x[0])];
     const valida = validas.includes(nombre) ? nombre : 'perfil';
     document.querySelectorAll('main section[data-seccion]').forEach((s) => { s.hidden = s.dataset.seccion !== valida; });
@@ -69,8 +74,13 @@
       dato('Estado de la cuenta', u.estado),
       dato('Último acceso', fechaHora(u.ultimoAcceso)));
 
-    $('enlaceAdmin').hidden = u.nivel !== 'Administrador';
-    for (const [clave, [, enlace]] of Object.entries(EXTRAS)) $(enlace).hidden = !funciones().includes(clave);
+    // Panel: el Administrador (todo) y el Coordinador de Árbitros (Torneos y Árbitros)
+    const modulos = u.modulos || [];
+    $('enlaceAdmin').hidden = !modulos.length;
+    $('enlaceAdminTexto').textContent = modulos.includes('*') ? 'Panel de administración' : 'Torneos y árbitros';
+    for (const [clave, secciones] of Object.entries(EXTRAS)) {
+      for (const [, enlace] of secciones) $(enlace).hidden = !funciones().includes(clave);
+    }
   }
 
   function llenarFormulario() {

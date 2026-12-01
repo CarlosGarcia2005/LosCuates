@@ -991,64 +991,77 @@ async function revisarRondaSiguiente(cx, torneo, p, d, { quitar = false } = {}) 
 
 const marcador = (p, gl, gv, pl = null, pv = null) => `${p.local} ${gl} – ${gv} ${p.visitante}${pl !== null && pl !== undefined ? ` (penales ${pl}–${pv})` : ''}`;
 
-router.put('/:id/partidos/:idJuego/resultado', contexto('RESULTADO_REGISTRADO', MODULO, 'Juego'),
-  soloCampos(['golesLocal', 'golesVisitante', 'noSePresento', 'penalesLocal', 'penalesVisitante']), asincrono(async (req, res) => {
-    const idTorneo = idValido(req.params.id);
-    const idJuego = idValido(req.params.idJuego, 'partido');
-    const basico = V.validarResultado(req.body);
-    if (!basico.ok) throw validacionEvadida(basico.errores);
+/** Campos que acepta la captura de un resultado (aquí y en Mis partidos del árbitro). */
+const CAMPOS_RESULTADO = ['golesLocal', 'golesVisitante', 'noSePresento', 'penalesLocal', 'penalesVisitante'];
 
-    const { torneo, p, d, ronda, nombres } = await conFolios(async (cx) => {
-      const r = await partidoParaResultado(idTorneo, idJuego, cx);
-      const desempate = r.torneo.formato ? K.desempateDe(r.torneo.formato, r.p.fase) : null;
-      const v = V.validarResultado(req.body, { penales: desempate === 'penales' });
-      if (!v.ok) throw validacionEvadida(v.errores);
-      const d = v.datos;
-      if (r.torneo.formato) await revisarRondaSiguiente(cx, r.torneo, r.p, d);
-      const previo = r.torneo.formato ? await S.estadoCalendario(cx, r.torneo) : null;
-      await consulta(`UPDATE Juego SET Goles_Local = @golesLocal, Goles_Visitante = @golesVisitante, Estado_Juego = 'Finalizado',
-                             Por_Default = @porDefault, Penales_Local = @penalesLocal, Penales_Visitante = @penalesVisitante
-                       WHERE idJuego = @idJuego`,
-      { golesLocal: d.golesLocal, golesVisitante: d.golesVisitante, porDefault: d.noSePresento ? 1 : 0,
-        penalesLocal: d.penalesLocal, penalesVisitante: d.penalesVisitante, idJuego }, cx);
-      let ronda = null;
-      let nombres = new Map();
-      if (r.torneo.formato) {
-        ronda = await S.programarSiguiente(cx, await torneoPorId(idTorneo, cx));
-        // Si ya había campeón y sigue siendo el mismo (p. ej. se corrigió un partido de cuartos), no se vuelve a anunciar
-        if (ronda.tipo === 'campeon' && previo && previo.tipo === 'campeon' && previo.idEquipo === ronda.idEquipo) ronda = null;
-        if (ronda && ronda.tipo === 'campeon') nombres = new Map((await S.equiposDe(idTorneo, cx)).map((q) => [q.idEquipo, q.nombre]));
-      }
-      return { ...r, d, ronda, nombres };
-    });
+/**
+ * Guarda el resultado de un partido (lo usan Torneos y "Mis partidos" del árbitro central).
+ * Con soloNuevo = true no se corrige un resultado que ya existe (el árbitro solo lo registra;
+ * las correcciones las hace el administrador o el coordinador). Devuelve { mensaje, ronda }.
+ */
+async function guardarResultado(req, idTorneo, idJuego, { soloNuevo = false } = {}) {
+  const basico = V.validarResultado(req.body);
+  if (!basico.ok) throw validacionEvadida(basico.errores);
 
-    const nuevo = p.estado !== 'Finalizado';
-    const texto = marcador(p, d.golesLocal, d.golesVisitante, d.penalesLocal, d.penalesVisitante) +
-      (d.noSePresento ? ` (por default: ${d.noSePresento === 'local' ? p.local : p.visitante} no se presentó)` : '');
-    const antes = nuevo ? null : { marcador: marcador(p, p.golesLocal, p.golesVisitante, p.penalesLocal, p.penalesVisitante), porDefault: p.porDefault };
-    const despues = { marcador: marcador(p, d.golesLocal, d.golesVisitante, d.penalesLocal, d.penalesVisitante), porDefault: Boolean(d.noSePresento) };
-    const cambio = nuevo || antes.marcador !== despues.marcador || antes.porDefault !== despues.porDefault;
-    const donde = V.etiquetaJornada(p.jornada, p.fase);
-    if (cambio) {
-      await bitacora.registrar(req, {
-        accion: nuevo ? 'RESULTADO_REGISTRADO' : 'RESULTADO_EDITADO', modulo: MODULO, tabla: 'Juego', idRegistro: idJuego,
-        descripcion: `${nuevo ? 'Registró' : 'Corrigió'} el resultado de ${torneo.nombre} · ${donde}: ${texto}` +
-          (nuevo ? '' : `. Antes: ${antes.marcador}${antes.porDefault ? ' (por default)' : ''}`),
-        antes, despues
-      });
+  const { torneo, p, d, ronda, nombres } = await conFolios(async (cx) => {
+    const r = await partidoParaResultado(idTorneo, idJuego, cx);
+    if (soloNuevo && r.p.estado === 'Finalizado') {
+      throw new ErrorApp(409, 'Este partido ya tiene resultado. Si hay un error, pide al administrador o al coordinador de árbitros que lo corrija.');
     }
-    if (ronda && ronda.tipo === 'generada') {
-      await bitacora.registrar(req, {
-        accion: 'RONDA_PROGRAMADA', modulo: MODULO, tabla: 'Juego', idRegistro: ronda.alta.ids[0],
-        descripcion: textoRonda(torneo, ronda, true),
-        despues: { fase: ronda.fase, partidos: ronda.alta.total, fecha: ronda.fecha, nuevaFin: ronda.nuevaFin }
-      });
+    const desempate = r.torneo.formato ? K.desempateDe(r.torneo.formato, r.p.fase) : null;
+    const v = V.validarResultado(req.body, { penales: desempate === 'penales' });
+    if (!v.ok) throw validacionEvadida(v.errores);
+    const d = v.datos;
+    if (r.torneo.formato) await revisarRondaSiguiente(cx, r.torneo, r.p, d);
+    const previo = r.torneo.formato ? await S.estadoCalendario(cx, r.torneo) : null;
+    await consulta(`UPDATE Juego SET Goles_Local = @golesLocal, Goles_Visitante = @golesVisitante, Estado_Juego = 'Finalizado',
+                           Por_Default = @porDefault, Penales_Local = @penalesLocal, Penales_Visitante = @penalesVisitante
+                     WHERE idJuego = @idJuego`,
+    { golesLocal: d.golesLocal, golesVisitante: d.golesVisitante, porDefault: d.noSePresento ? 1 : 0,
+      penalesLocal: d.penalesLocal, penalesVisitante: d.penalesVisitante, idJuego }, cx);
+    let ronda = null;
+    let nombres = new Map();
+    if (r.torneo.formato) {
+      ronda = await S.programarSiguiente(cx, await torneoPorId(idTorneo, cx));
+      // Si ya había campeón y sigue siendo el mismo (p. ej. se corrigió un partido de cuartos), no se vuelve a anunciar
+      if (ronda.tipo === 'campeon' && previo && previo.tipo === 'campeon' && previo.idEquipo === ronda.idEquipo) ronda = null;
+      if (ronda && ronda.tipo === 'campeon') nombres = new Map((await S.equiposDe(idTorneo, cx)).map((q) => [q.idEquipo, q.nombre]));
     }
-    const base = !cambio ? 'No había cambios que guardar.' : nuevo ? 'Resultado registrado.' : 'Resultado corregido.';
-    res.json({
-      mensaje: base + (cambio && K.esEliminatoria(p.fase) ? '' : cambio ? ' La tabla ya se actualizó.' : '') + mensajeRonda(ronda, nombres),
-      ronda: ronda ? { tipo: ronda.tipo, fase: ronda.fase || null } : null
+    return { ...r, d, ronda, nombres };
+  });
+
+  const nuevo = p.estado !== 'Finalizado';
+  const texto = marcador(p, d.golesLocal, d.golesVisitante, d.penalesLocal, d.penalesVisitante) +
+    (d.noSePresento ? ` (por default: ${d.noSePresento === 'local' ? p.local : p.visitante} no se presentó)` : '');
+  const antes = nuevo ? null : { marcador: marcador(p, p.golesLocal, p.golesVisitante, p.penalesLocal, p.penalesVisitante), porDefault: p.porDefault };
+  const despues = { marcador: marcador(p, d.golesLocal, d.golesVisitante, d.penalesLocal, d.penalesVisitante), porDefault: Boolean(d.noSePresento) };
+  const cambio = nuevo || antes.marcador !== despues.marcador || antes.porDefault !== despues.porDefault;
+  const donde = V.etiquetaJornada(p.jornada, p.fase);
+  if (cambio) {
+    await bitacora.registrar(req, {
+      accion: nuevo ? 'RESULTADO_REGISTRADO' : 'RESULTADO_EDITADO', modulo: MODULO, tabla: 'Juego', idRegistro: idJuego,
+      descripcion: `${nuevo ? 'Registró' : 'Corrigió'} el resultado de ${torneo.nombre} · ${donde}: ${texto}` +
+        (nuevo ? '' : `. Antes: ${antes.marcador}${antes.porDefault ? ' (por default)' : ''}`),
+      antes, despues
     });
+  }
+  if (ronda && ronda.tipo === 'generada') {
+    await bitacora.registrar(req, {
+      accion: 'RONDA_PROGRAMADA', modulo: MODULO, tabla: 'Juego', idRegistro: ronda.alta.ids[0],
+      descripcion: textoRonda(torneo, ronda, true),
+      despues: { fase: ronda.fase, partidos: ronda.alta.total, fecha: ronda.fecha, nuevaFin: ronda.nuevaFin }
+    });
+  }
+  const base = !cambio ? 'No había cambios que guardar.' : nuevo ? 'Resultado registrado.' : 'Resultado corregido.';
+  return {
+    mensaje: base + (cambio && K.esEliminatoria(p.fase) ? '' : cambio ? ' La tabla ya se actualizó.' : '') + mensajeRonda(ronda, nombres),
+    ronda: ronda ? { tipo: ronda.tipo, fase: ronda.fase || null } : null
+  };
+}
+
+router.put('/:id/partidos/:idJuego/resultado', contexto('RESULTADO_REGISTRADO', MODULO, 'Juego'), soloCampos(CAMPOS_RESULTADO),
+  asincrono(async (req, res) => {
+    res.json(await guardarResultado(req, idValido(req.params.id), idValido(req.params.idJuego, 'partido')));
   }));
 
 router.delete('/:id/partidos/:idJuego/resultado', contexto('RESULTADO_ELIMINADO', MODULO, 'Juego'), soloCampos([]),
@@ -1079,5 +1092,7 @@ router.delete('/:id/partidos/:idJuego/resultado', contexto('RESULTADO_ELIMINADO'
   }));
 
 module.exports = router;
+module.exports.guardarResultado = guardarResultado;
+module.exports.CAMPOS_RESULTADO = CAMPOS_RESULTADO;
 module.exports.detalle = detalle;
 module.exports.sincronizarInscripciones = sincronizarInscripciones;

@@ -1,9 +1,5 @@
-#!/usr/bin/env node
-// =====================================================================
 //  npm run verificar-bitacora   [OWASP A09]
-//  Revisa la cadena de firmas de la bitácora directamente en SQL Server y
-//  dice si algún registro fue modificado, borrado o insertado a mano.
-// =====================================================================
+//  Revisa la cadena de firmas de la bitácora directamente en SQL Server y dice si algún registro fue modificado, borrado o insertado a mano.
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 const { pool } = require('../config/db');
 const { verificarIntegridad } = require('../src/bitacora');

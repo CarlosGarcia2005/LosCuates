@@ -340,7 +340,7 @@
     insignia.hidden = !n;
     insignia.title = `${n} reporte(s) urgente(s) sin resolver`;
   }
-  if ($('menuLimpieza')) {
+  if ($('menuLimpieza') && window.App.puede('limpieza')) {
     const revisar = async () => { const d = await sondeo('/api/limpieza/alertas'); if (d) actualizarInsignia(d.urgentes); };
     revisar();
     setInterval(revisar, 60 * 1000);

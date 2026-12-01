@@ -5,7 +5,7 @@
   'use strict';
   const {
     api, h, aviso, mostrarErrores, limpiarErrores, limpiarAlEscribir, datosFormulario, ocupado,
-    fechaHora, fecha, dinero, numero, iniciales, cerrarSesion, soloNumeros, ojoContrasena
+    fechaHora, fecha, dinero, numero, iniciales, cerrarSesion, soloNumeros, ojoContrasena, puede, esAdmin
   } = window.App;
   const V = window.Validacion;
 
@@ -197,10 +197,24 @@
     nombreAccion: (codigo) => ACCIONES[codigo] || [String(codigo || '').replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()), '']
   };
 
+  /* Menú según los módulos permitidos (el Coordinador de Árbitros solo ve Torneos y Árbitros) */
+  document.querySelectorAll('.menu a[data-seccion]').forEach((a) => { a.hidden = !puede(a.dataset.seccion); });
+  document.querySelectorAll('.menu .menu__titulo').forEach((titulo) => {
+    let el = titulo.nextElementSibling;
+    let alguno = false;
+    while (el && !el.classList.contains('menu__titulo')) { if (el.tagName === 'A' && !el.hidden) alguno = true; el = el.nextElementSibling; }
+    titulo.hidden = !alguno;
+  });
+  const primeraPermitida = () => {
+    const a = [...document.querySelectorAll('.menu a[data-seccion]')].find((x) => !x.hidden);
+    return a ? a.dataset.seccion : 'dashboard';
+  };
+
   let seccionActual = null;
   function mostrarSeccion() {
-    const [nombre, ...resto] = (location.hash || '#dashboard').slice(1).split('/');
-    const seccion = CARGAR[nombre] ? nombre : 'dashboard';
+    const inicial = puede('dashboard') ? 'dashboard' : primeraPermitida();
+    const [nombre, ...resto] = (location.hash || `#${inicial}`).slice(1).split('/');
+    const seccion = CARGAR[nombre] && puede(nombre) ? nombre : inicial;
     if (seccion !== seccionActual) { seccionActual = seccion; window.scrollTo(0, 0); }
     document.querySelectorAll('main section[data-seccion]').forEach((s) => { s.hidden = s.dataset.seccion !== seccion; });
     document.querySelectorAll('.menu a[data-seccion]').forEach((a) => {
@@ -671,7 +685,7 @@
     $('usuarioRol').textContent = estado.yo.rol;
     $('usuarioIniciales').textContent = iniciales(estado.yo.nombre);
     $('saludo').textContent = `Hola, ${estado.yo.nombre.split(' ')[0]}. Este es el resumen del complejo deportivo.`;
-    await cargarCatalogos();
+    if (esAdmin) await cargarCatalogos();   // roles y géneros (solo para Usuarios, que es del Administrador)
     mostrarSeccion();
   })();
 })();

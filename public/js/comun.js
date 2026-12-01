@@ -311,7 +311,14 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', avisoPendiente);
   else avisoPendiente();
 
+  /* Módulos del panel que puede usar quien entró (el servidor los pone en <meta name="modulos">).
+     "*" = todos (Administrador). Solo decide qué se muestra: cada API vuelve a revisar el permiso. */
+  const metaModulos = document.querySelector('meta[name="modulos"]');
+  const MODULOS = metaModulos ? metaModulos.content.split(',').filter(Boolean) : ['*'];
+  const puede = (modulo) => MODULOS.includes('*') || MODULOS.includes(modulo);
+
   window.App = {
+    puede, esAdmin: MODULOS.includes('*'),
     api, h, aviso, limpiarErrores, mostrarErrores, limpiarAlEscribir, datosFormulario, ocupado,
     fechaHora, fecha, dinero: (v) => fmtDinero.format(Number(v) || 0), numero: (v) => fmtNumero.format(Number(v) || 0),
     iniciales, cerrarSesion, soloDigitos, soloNumeros, ojoContrasena, svgIcono

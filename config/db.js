@@ -75,10 +75,7 @@ function tipoDe(valor) {
 
 const limpio = (v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
 
-/**
- * Prepara la consulta: agrega solo los parámetros que realmente usa y
- * expande los arreglos de "IN (@lista)".
- */
+/** Prepara la consulta: agrega solo los parámetros que realmente usa y expande los arreglos de "IN (@lista)".*/
 function prepararSolicitud(solicitud, textoSql, parametros) {
   const usados = new Set();
   const buscador = /@([A-Za-z_][A-Za-z0-9_]*)/g;
@@ -144,11 +141,7 @@ function traducirError(err) {
   return err;
 }
 
-// ---------- Zona horaria ----------
-// GETDATE() en Azure SQL siempre da la hora UTC. Para que "ahora" en la base sea la hora de
-// México (igual que en Node), cada GETDATE() de las consultas se cambia por la hora convertida
-// a DB_ZONA_HORARIA (nombre de zona de Windows). Vacío = usar GETDATE() tal cual.
-// Al conectar se revisa que la zona exista en el servidor; si no, se usa GETDATE() y se avisa.
+// Zona horaria
 const ZONA_BD = (process.env.DB_ZONA_HORARIA ?? 'Central Standard Time (Mexico)').trim();
 let ahoraSql = 'GETDATE()';
 
@@ -171,10 +164,7 @@ const conHoraLocal = (texto) => (ahoraSql === 'GETDATE()' ? texto : texto.replac
 
 const ES_INSERT = /^\s*(?:--[^\n]*\n\s*)*INSERT\s/i;
 
-/**
- * Ejecuta una consulta. El tercer parámetro es la transacción (cuando se
- * llama dentro de transaccion(fn)).
- */
+/** Ejecuta una consulta. El tercer parámetro es la transacción (cuando se llama dentro de transaccion(fn)).*/
 async function consulta(textoSql, parametros = {}, transaccionActiva = null) {
   await conectar();
   const solicitud = transaccionActiva ? new sql.Request(transaccionActiva) : pool.request();

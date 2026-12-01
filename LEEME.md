@@ -1,4 +1,4 @@
-# Gestor Deportivo Rancho Seco — v9.1 (SQL Server / Azure SQL)
+# Gestor Deportivo Rancho Seco — v9.2 (SQL Server / Azure SQL)
 
 Login con **MFA (JWT)**, **panel de Administrador** (dashboard, reservas, pagos, canchas, torneos, equipos,
 árbitros, limpieza, usuarios, roles, reportes, Seguridad OWASP y bitácora) y **Mi perfil** para
@@ -24,7 +24,7 @@ rancho-seco-app/
 │   ├── servicios/pagos.js       ← reglas de pago compartidas por Reservas y Pagos
 │   ├── servicios/calendario.js  ← sorteo, programación automática de jornadas/rondas y árbitros (v8)
 │   ├── reportes/pdf.js, xlsx.js ← generadores de PDF y Excel (sin librerías externas)
-│   ├── funciones.js             ← qué puede hacer cada rol (Árbitro, Personal de limpieza, Cliente)
+│   ├── funciones.js             ← qué puede hacer cada rol (Coordinador de Árbitros, Árbitro, Cliente, Limpieza)
 │   ├── rutas/auth.js            ← /api/auth  (login, mfa, sesion, logout)
 │   ├── rutas/admin.js           ← /api/admin (dashboard, usuarios, roles, bitácora)
 │   ├── rutas/canchas.js         ← /api/admin/canchas
@@ -33,7 +33,8 @@ rancho-seco-app/
 │   ├── rutas/torneos.js         ← /api/admin/torneos (torneos, inscripciones, resultados y clasificación)
 │   ├── rutas/equipos.js         ← /api/admin/equipos
 │   ├── rutas/arbitros.js        ← /api/admin/arbitros (partidos, asignación, historial, reasignar)
-│   ├── rutas/arbitraje.js       ← /api/arbitraje (el árbitro confirma o rechaza sus partidos)
+│   ├── rutas/arbitraje.js       ← /api/arbitraje (el árbitro confirma o rechaza sus partidos y registra el marcador)
+│   ├── rutas/cliente.js         ← /api/cliente (sus reservas, pagos, comprobantes, equipos y torneos)
 │   ├── rutas/limpieza.js        ← /api/limpieza (tareas y reportes de condición)
 │   ├── rutas/reportes.js        ← /api/admin/reportes (gráficas, movimientos, auditoría, PDF/Excel)
 │   ├── rutas/seguridad.js       ← /api/admin/seguridad (panel Seguridad OWASP)
@@ -47,7 +48,7 @@ rancho-seco-app/
 │   ├── js/calendario.js         ← sorteo, todos contra todos, liguilla y llaves (la usan navegador Y servidor) (v8)
 │   ├── js/horario.js            ← horario de partidos tipo escolar, exportable a PDF y JPG (v9)
 │   ├── js/ui.js                 ← piezas comunes de los módulos nuevos (iconos, fechas, paginación)
-│   ├── js/torneos.js, equipos.js, arbitros.js, pagos.js, limpieza.js, reportes.js, mis-partidos.js
+│   ├── js/torneos.js, equipos.js, arbitros.js, pagos.js, limpieza.js, reportes.js, mis-partidos.js, cliente.js
 │   └── css/app.css, modulos.css, torneos.css
 ├── views/                       ← admin.html, perfil.html, 404.html, 500.html
 └── test/                        ← pruebas: npm test
@@ -88,6 +89,21 @@ Vercel y Azure SQL trabajan en hora UTC (6 horas adelante). La app fija la hora 
 y cambia cada `GETDATE()` de sus consultas por la hora de `DB_ZONA_HORARIA`, así que fechas de reservas,
 "ya pasó", bitácora y torneos usan la hora de Saltillo en tu PC y en Vercel por igual. Los cambios hechos
 directo en SSMS (triggers de auditoría) siguen guardando la hora del servidor.
+
+## Novedades de la v9.2: qué ve cada rol
+
+| Rol | Dónde entra | Qué puede hacer |
+|---|---|---|
+| **Administrador** | Panel de administración | Todo. |
+| **Coordinador de Árbitros** | Panel, solo con **Torneos** y **Árbitros** | Crear y editar torneos, sortear el calendario, capturar y corregir resultados, generar el horario, programar partidos y asignar o reasignar árbitros. No ve Pagos, Reservas, Usuarios, Roles, Reportes, Seguridad ni Bitácora (en Torneos no aparecen los botones de cobro). Desde *Mi perfil* tiene el enlace **Torneos y árbitros**. |
+| **Árbitro** | Mi perfil → **Mis partidos** | Confirmar o rechazar sus partidos y, si es el **árbitro central** y ya confirmó, **registrar el marcador** desde la hora de inicio (con default y penales). Solo lo registra una vez: si se equivoca, lo corrige el administrador o el coordinador. |
+| **Cliente** | Mi perfil → **Mis reservas y pagos** y **Mis equipos y torneos** | Ver sus reservas con folio, estado y pago, y **subir o reemplazar el comprobante** de un pago por validar o con discrepancia. Ver sus equipos, los torneos donde están inscritos (con el pago de la inscripción), el calendario con resultados y la tabla de posiciones. Todo es solo de sus propios datos. |
+| **Personal de limpieza** | Mi perfil → **Limpieza** | Igual que antes: partidos del día, tareas y reportes de condición de cancha. |
+| Otros roles | Mi perfil | Solo sus datos y su seguridad. |
+
+Los permisos están en un solo archivo, `src/funciones.js`. El rol se reconoce por su **nombre** (sin importar
+acentos ni mayúsculas), así que *Coordinador de Árbitros*, *Árbitro*, *Cliente* y *Personal de limpieza* no se
+pueden renombrar desde Roles. No hace falta correr ningún script nuevo de SQL.
 
 ## Novedades de la v9
 

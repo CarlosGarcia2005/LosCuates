@@ -7,7 +7,7 @@ const usuarios = require('./usuarios');
 const bitacora = require('./bitacora');
 const { expulsar } = require('./seguridad/expulsion');
 const { diagnosticar, DESCRIPCION } = require('./seguridad/diagnostico-token');
-const { funcionesDe } = require('./funciones');
+const { funcionesDe, puedeUsarModulo } = require('./funciones');
 
 const esApi = (req) => req.originalUrl.startsWith('/api/');
 
@@ -109,11 +109,21 @@ async function requiereAdmin(req, res, next) {
 }
 
 /**
+ * Solo quien puede usar ese módulo del panel: el Administrador (todos) o un rol con
+ * acceso parcial (Coordinador de Árbitros → torneos y arbitros). 'panel' = al menos uno.
+ * Si no puede, se responde igual que requiereAdmin (API: se le expulsa; página: a su perfil).
+ */
+const requiereModulo = (modulo) => (req, res, next) => {
+  if (req.usuario && puedeUsarModulo(req.usuario, modulo)) return next();
+  return requiereAdmin(req, res, next);
+};
+
+/**
  * Solo usuarios cuyo rol tiene la función indicada ("arbitro" o "limpieza").
  * Con tambienAdmin = true, los administradores también pasan.
  * [A01] La pantalla nunca llama estas rutas para otros roles: si llega, se expulsa.
  */
-const NOMBRE_FUNCION = { arbitro: 'árbitro', limpieza: 'personal de limpieza' };
+const NOMBRE_FUNCION = { arbitro: 'árbitro', limpieza: 'personal de limpieza', cliente: 'cliente' };
 const requiereFuncion = (funcion, { tambienAdmin = false } = {}) => async (req, res, next) => {
   try {
     if (tambienAdmin && req.usuario && req.usuario.nivel === 'Administrador') return next();
@@ -132,4 +142,4 @@ const contexto = (accion, modulo, tabla) => (req, res, next) => {
   next();
 };
 
-module.exports = { requiereSesion, requiereAdmin, requiereFuncion, contexto };
+module.exports = { requiereSesion, requiereAdmin, requiereModulo, requiereFuncion, contexto };
